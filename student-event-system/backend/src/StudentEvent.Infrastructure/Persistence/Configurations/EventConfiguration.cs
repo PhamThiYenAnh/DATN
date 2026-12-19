@@ -1,0 +1,98 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using StudentEvent.Domain.Entities;
+
+namespace StudentEvent.Infrastructure.Persistence.Configurations;
+
+public class EventConfiguration : IEntityTypeConfiguration<Event>
+{
+    public void Configure(EntityTypeBuilder<Event> builder)
+    {
+        builder.ToTable("events", table =>
+        {
+            table.HasCheckConstraint(
+                "CK_events_capacity",
+                "\"MaxCapacity\" > 0 AND \"RegisteredCount\" >= 0 AND \"RegisteredCount\" <= \"MaxCapacity\"");
+            table.HasCheckConstraint(
+                "CK_events_time_range",
+                "\"EndTime\" > \"StartTime\" AND \"RegistrationDeadline\" <= \"StartTime\"");
+            table.HasCheckConstraint(
+                "CK_events_drl_points",
+                "\"DrlPoints\" >= 0");
+            table.HasCheckConstraint(
+                "CK_events_checkin_radius",
+                "\"CheckInRadiusMeters\" > 0");
+        });
+
+        builder.HasKey(e => e.Id);
+
+        builder.Property(e => e.Title)
+            .IsRequired()
+            .HasMaxLength(250);
+
+        builder.Property(e => e.Description)
+            .IsRequired();
+
+        builder.Property(e => e.PosterUrl)
+            .HasMaxLength(500);
+
+        builder.Property(e => e.LocationName)
+            .IsRequired()
+            .HasMaxLength(250);
+
+        builder.Property(e => e.CheckInRadiusMeters)
+            .HasDefaultValue(100);
+
+        builder.Property(e => e.MaxCapacity)
+            .IsRequired();
+
+        builder.Property(e => e.RegisteredCount)
+            .IsRequired()
+            .HasDefaultValue(0);
+
+        builder.Property(e => e.DrlPoints)
+            .IsRequired()
+            .HasDefaultValue(0);
+
+        builder.Property(e => e.Status)
+            .IsRequired()
+            .HasConversion<string>()
+            .HasMaxLength(32);
+
+        builder.Property(e => e.RequireCheckOut)
+            .HasDefaultValue(false);
+
+        builder.Property(e => e.HmacSecretKey)
+            .IsRequired()
+            .HasMaxLength(256);
+
+        builder.Property(e => e.RejectionReason)
+            .HasMaxLength(1000);
+
+        // PostgreSQL xmin system column optimistic concurrency token to prevent over-booking
+#pragma warning disable CS0618 // Explicitly using Npgsql's UseXminAsConcurrencyToken() per PostgreSQL concurrency specification
+        builder.UseXminAsConcurrencyToken();
+#pragma warning restore CS0618
+
+        builder.HasIndex(e => e.Status)
+            .HasDatabaseName("IX_events_status");
+
+        builder.HasIndex(e => e.StartTime)
+            .HasDatabaseName("IX_events_start_time");
+
+        builder.HasOne(e => e.Organization)
+            .WithMany(o => o.Events)
+            .HasForeignKey(e => e.OrganizationId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(e => e.DrlCategory)
+            .WithMany(c => c.Events)
+            .HasForeignKey(e => e.DrlCategoryId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(e => e.CreatedByUser)
+            .WithMany(u => u.CreatedEvents)
+            .HasForeignKey(e => e.CreatedByUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+    }
+}

@@ -1,0 +1,79 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: student-event-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-student_event_db}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_dev_password_change_me}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-student_event_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - student-event-net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: student-event-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-student_event_db};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres_dev_password_change_me};Include Error Detail=true
+      Jwt__Secret: ${JWT_SECRET:-CHANGE_ME_SUPER_SECRET_JWT_SIGNING_KEY_MINIMUM_32_CHARACTERS}
+      Jwt__Issuer: ${JWT_ISSUER:-StudentEventSystem}
+      Jwt__Audience: ${JWT_AUDIENCE:-StudentEventClients}
+      Jwt__ExpiryMinutes: ${JWT_EXPIRY_MINUTES:-60}
+      Hangfire__DashboardEnabled: ${HANGFIRE_DASHBOARD_ENABLED:-true}
+      Cors__AllowedOrigins: ${CORS_ALLOWED_ORIGINS:-http://localhost,http://localhost:5173}
+    ports:
+      - "${API_PORT:-5000}:8080"
+    networks:
+      - student-event-net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+    container_name: student-event-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    networks:
+      - student-event-net
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: student-event-nginx
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - frontend
+    ports:
+      - "${NGINX_PORT:-80}:80"
+    volumes:
+      - ./infra/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - student-event-net
+
+volumes:
+  postgres_data:
+
+networks:
+  student-event-net:
+    driver: bridge

@@ -1,0 +1,25 @@
+using FluentValidation;
+using Microsoft.Extensions.DependencyInjection;
+using StudentEvent.Application.Services;
+
+namespace StudentEvent.Application;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddApplication(this IServiceCollection services)
+    {
+        services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
+
+        services.AddSingleton<IQrSecurityService, QrSecurityService>();
+
+        services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<ICatalogService, CatalogService>();
+        services.AddScoped<IEventService, EventService>();
+        services.AddScoped<IRegistrationService, RegistrationService>();
+        services.AddScoped<ICheckInService, CheckInService>();
+        services.AddScoped<IDrlService, DrlService>();
+        services.AddScoped<ICertificateService, CertificateService>();
+
+        return services;
+    }
+}

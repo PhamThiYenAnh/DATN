@@ -1,0 +1,29 @@
+using StudentEvent.Domain.Entities;
+
+namespace StudentEvent.Domain.Interfaces;
+
+public interface IRegistrationRepository : IRepository<Registration>
+{
+    Task<Registration?> GetActiveByEventAndStudentAsync(
+        Guid eventId,
+        Guid studentId,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> HasOverlappingConfirmedEventAsync(
+        Guid studentId,
+        DateTimeOffset startTime,
+        DateTimeOffset endTime,
+        Guid excludeEventId,
+        CancellationToken cancellationToken = default);
+
+    Task<Registration?> GetByTicketCodeAsync(string ticketCode, CancellationToken cancellationToken = default);
+
+    Task<Registration?> GetNextWaitlistedAsync(Guid eventId, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<Registration>> GetByStudentIdAsync(Guid studentId, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<Registration>> GetByEventIdAsync(
+        Guid eventId,
+        string? studentCodeSearch = null,
+        CancellationToken cancellationToken = default);
+}
