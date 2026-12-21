@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using StudentEvent.Domain.Entities;
+using StudentEvent.Domain.Enums;
 
 namespace StudentEvent.Infrastructure.Persistence.Configurations;
 
@@ -13,6 +14,9 @@ public class EventConfiguration : IEntityTypeConfiguration<Event>
             table.HasCheckConstraint(
                 "CK_events_capacity",
                 "\"MaxCapacity\" > 0 AND \"RegisteredCount\" >= 0 AND \"RegisteredCount\" <= \"MaxCapacity\"");
+            table.HasCheckConstraint(
+                "CK_events_vip_capacity",
+                "\"VipCapacity\" >= 0");
             table.HasCheckConstraint(
                 "CK_events_time_range",
                 "\"EndTime\" > \"StartTime\" AND \"RegistrationDeadline\" <= \"StartTime\"");
@@ -49,6 +53,16 @@ public class EventConfiguration : IEntityTypeConfiguration<Event>
         builder.Property(e => e.RegisteredCount)
             .IsRequired()
             .HasDefaultValue(0);
+
+        builder.Property(e => e.VipCapacity)
+            .IsRequired()
+            .HasDefaultValue(0);
+
+        builder.Property(e => e.ManagerPermissions)
+            .IsRequired()
+            .HasConversion<int>()
+            .HasDefaultValue(EventPermission.AllManagerDefault)
+            .HasSentinel((EventPermission)(-1));
 
         builder.Property(e => e.DrlPoints)
             .IsRequired()

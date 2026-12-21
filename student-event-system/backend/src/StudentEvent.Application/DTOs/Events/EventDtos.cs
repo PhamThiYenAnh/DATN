@@ -57,7 +57,10 @@ public record EventSummaryDto(
     int AssignedScannerCount = 0,
     Guid? SemesterId = null,
     string? SemesterCode = null,
-    string? SemesterName = null);
+    string? SemesterName = null,
+    int VipCapacity = 0,
+    int VipOccupiedCount = 0,
+    IReadOnlyList<string>? MyEffectivePermissions = null);
 
 public record EventApprovalLogDto(
     Guid Id,
@@ -102,7 +105,13 @@ public record EventDetailDto(
     IReadOnlyList<string>? ScheduleConflictWarnings = null,
     Guid? SemesterId = null,
     string? SemesterCode = null,
-    string? SemesterName = null);
+    string? SemesterName = null,
+    int VipCapacity = 0,
+    int VipOccupiedCount = 0,
+    TicketTier? CurrentUserTicketTier = null,
+    string? CurrentUserSeatLabel = null,
+    IReadOnlyList<string>? ManagerPermissions = null,
+    IReadOnlyList<string>? MyEffectivePermissions = null);
 
 public record CreateEventRequest(
     string Title,
@@ -123,7 +132,8 @@ public record CreateEventRequest(
     bool SaveAsDraft = false,
     Guid? SemesterId = null,
     Guid? ManagerUserId = null,
-    IReadOnlyList<Guid>? ScannerUserIds = null);
+    IReadOnlyList<Guid>? ScannerUserIds = null,
+    int VipCapacity = 0);
 
 public record UpdateEventRequest(
     string Title,
@@ -143,7 +153,8 @@ public record UpdateEventRequest(
     Guid? SemesterId = null,
     Guid? FacultyId = null,
     Guid? ManagerUserId = null,
-    IReadOnlyList<Guid>? ScannerUserIds = null);
+    IReadOnlyList<Guid>? ScannerUserIds = null,
+    int VipCapacity = 0);
 
 public record RejectEventRequest(string Reason);
 

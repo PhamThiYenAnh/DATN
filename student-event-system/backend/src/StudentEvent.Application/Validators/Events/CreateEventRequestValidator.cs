@@ -34,6 +34,9 @@ public class CreateEventRequestValidator : AbstractValidator<CreateEventRequest>
         RuleFor(x => x.MaxCapacity)
             .GreaterThan(0).WithMessage("Sức chứa tối đa phải lớn hơn 0.");
 
+        RuleFor(x => x.VipCapacity)
+            .InclusiveBetween(0, 500).WithMessage("Quỹ ghế Khách VIP phải nằm trong khoảng 0 đến 500.");
+
         RuleFor(x => x.CheckInRadiusMeters)
             .InclusiveBetween(10, 5000).WithMessage("Bán kính check-in phải nằm trong khoảng 10m - 5000m.");
 
@@ -79,6 +82,9 @@ public class UpdateEventRequestValidator : AbstractValidator<UpdateEventRequest>
 
         RuleFor(x => x.MaxCapacity)
             .GreaterThan(0).WithMessage("Sức chứa tối đa phải lớn hơn 0.");
+
+        RuleFor(x => x.VipCapacity)
+            .InclusiveBetween(0, 500).WithMessage("Quỹ ghế Khách VIP phải nằm trong khoảng 0 đến 500.");
 
         RuleFor(x => x.CheckInRadiusMeters)
             .InclusiveBetween(10, 5000).WithMessage("Bán kính check-in phải nằm trong khoảng 10m - 5000m.");

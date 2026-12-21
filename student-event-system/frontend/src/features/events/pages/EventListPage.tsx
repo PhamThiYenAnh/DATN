@@ -341,7 +341,7 @@ export function EventListPage() {
     : isEventManager
       ? 'Điều phối sự kiện được phân công, bố trí Người soát vé, chiếu mã QR động 30 giây và xuất báo cáo ĐRL.'
       : isScanner
-        ? 'Kiểm tra thông tin sinh viên trên mã QR vé điện tử và xác nhận Check-in / Check-out nhanh chóng tại cổng hội trường.'
+        ? 'Kiểm tra thông tin sinh viên trên mã QR vé điện tử và xác nhận điểm danh vào / ra nhanh chóng tại cổng hội trường.'
         : 'Đăng ký tham gia các sự kiện học thuật, kỹ năng, nghệ thuật, cộng đồng cấp Trường/Khoa và tích lũy điểm rèn luyện.';
 
   const heroCtaLabel = isAdmin
@@ -858,7 +858,7 @@ export function EventListPage() {
                       </span>
                       {ev.requireCheckOut && (
                         <span className="inline-flex items-center rounded-full bg-[#181512]/75 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur-sm">
-                          Check-in & Out
+                          Điểm danh 2 lượt
                         </span>
                       )}
                     </div>

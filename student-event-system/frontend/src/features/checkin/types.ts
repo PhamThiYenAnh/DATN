@@ -1,3 +1,5 @@
+import { TicketTier } from '@/features/vip-guests/types';
+
 export type CheckInMethod = 'DynamicQR' | 'Manual' | 'TicketScan';
 export type DynamicQrCheckType = 'CheckIn' | 'CheckOut';
 
@@ -68,6 +70,11 @@ export interface TicketInspectionResult {
   verdictMessage: string;
   canConfirmCheckIn: boolean;
   canConfirmCheckOut: boolean;
+  ticketTier?: TicketTier;
+  isExternalVipGuest?: boolean;
+  vipTitleOrOrganization?: string | null;
+  seatLabel?: string | null;
+  receptionNote?: string | null;
 }
 
 export interface CheckInActionResult {
@@ -83,6 +90,11 @@ export interface CheckInActionResult {
   checkOutTime?: string | null;
   distanceMeters?: number | null;
   verifiedByName?: string | null;
+  ticketTier?: TicketTier;
+  isExternalVipGuest?: boolean;
+  vipTitleOrOrganization?: string | null;
+  seatLabel?: string | null;
+  receptionNote?: string | null;
 }
 
 export interface AttendanceItem {
@@ -98,6 +110,11 @@ export interface AttendanceItem {
   checkOutTime?: string | null;
   checkInMethod?: CheckInMethod | null;
   verifiedByName?: string | null;
+  ticketTier?: TicketTier;
+  isExternalVipGuest?: boolean;
+  vipTitleOrOrganization?: string | null;
+  seatLabel?: string | null;
+  receptionNote?: string | null;
 }
 
 export interface EventAttendanceSummary {

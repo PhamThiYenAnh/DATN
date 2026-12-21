@@ -157,7 +157,7 @@ export function DrlSummaryPage() {
 
             {summary.attendedEvents.length === 0 ? (
               <p className="px-5 py-8 text-center text-sm text-[#7A7068] dark:text-[#9C9289]">
-                Chưa có sự kiện nào hoàn thành điểm danh trong học kỳ này. Hãy tham gia và check-in để tích lũy điểm ĐRL!
+                Chưa có sự kiện nào hoàn thành điểm danh trong học kỳ này. Hãy tham gia và điểm danh để tích lũy điểm ĐRL!
               </p>
             ) : (
               <div className="overflow-x-auto">
@@ -167,7 +167,7 @@ export function DrlSummaryPage() {
                       <th className="px-5 py-3">Sự kiện</th>
                       <th className="px-5 py-3">Tiêu chí</th>
                       <th className="px-5 py-3">Điểm</th>
-                      <th className="px-5 py-3">Check-in / Check-out</th>
+                      <th className="px-5 py-3">Điểm danh vào / ra</th>
                       <th className="px-5 py-3 text-right">Khảo sát & Chứng nhận</th>
                     </tr>
                   </thead>

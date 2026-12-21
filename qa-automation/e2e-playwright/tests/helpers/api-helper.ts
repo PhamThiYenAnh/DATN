@@ -105,7 +105,8 @@ export async function registerFreshStudentApi(
 
 export async function createAndApproveActiveEventApi(
   request: APIRequestContext,
-  titlePrefix: string
+  titlePrefix: string,
+  options?: { vipCapacity?: number }
 ): Promise<{
   event: EventDetailPayload;
   adminToken: string;
@@ -145,6 +146,7 @@ export async function createAndApproveActiveEventApi(
       longitude: HALL_GEOLOCATION.longitude,
       checkInRadiusMeters: 150,
       maxCapacity: 50,
+      vipCapacity: options?.vipCapacity ?? 0,
       drlPoints: 6,
       requireCheckOut: false,
       facultyId: manager.user.facultyId || facs[0].id,

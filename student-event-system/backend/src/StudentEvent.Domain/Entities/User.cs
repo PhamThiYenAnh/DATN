@@ -25,6 +25,7 @@ public class User : BaseEntity
     public ICollection<Event> CreatedEvents { get; set; } = new List<Event>();
     public ICollection<Event> ManagedEvents { get; set; } = new List<Event>();
     public ICollection<EventScannerAssignment> ScannerAssignments { get; set; } = new List<EventScannerAssignment>();
+    public ICollection<EventStaffAssignment> EventStaffAssignments { get; set; } = new List<EventStaffAssignment>();
     public ICollection<Notification> Notifications { get; set; } = new List<Notification>();
     public ICollection<RefreshToken> RefreshTokens { get; set; } = new List<RefreshToken>();
     public ICollection<ReputationLog> ReputationLogs { get; set; } = new List<ReputationLog>();

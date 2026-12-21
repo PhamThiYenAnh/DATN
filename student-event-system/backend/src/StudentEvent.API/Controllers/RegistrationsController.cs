@@ -58,7 +58,7 @@ public class RegistrationsController : ControllerBase
     }
 
     [HttpGet("events/{eventId:guid}/registrations")]
-    [Authorize(Roles = "EventManager,Admin")]
+    [Authorize]
     public async Task<ActionResult<ApiResponse<EventRegistrationsSummaryDto>>> GetEventRegistrations(
         Guid eventId,
         [FromQuery] string? studentCode,

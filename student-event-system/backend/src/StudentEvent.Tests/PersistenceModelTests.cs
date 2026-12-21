@@ -78,6 +78,16 @@ public class PersistenceModelTests
             i.IsUnique &&
             i.Properties.Select(p => p.Name).SequenceEqual(new[] { nameof(EventScannerAssignment.EventId), nameof(EventScannerAssignment.ScannerUserId) }));
 
+        var vipGuestEntity = model.FindEntityType(typeof(EventVipGuest))!;
+        vipGuestEntity.GetIndexes().Should().Contain(i =>
+            i.IsUnique &&
+            i.Properties.Any(p => p.Name == nameof(EventVipGuest.TicketCode)));
+
+        var staffAssignEntity = model.FindEntityType(typeof(EventStaffAssignment))!;
+        staffAssignEntity.GetIndexes().Should().Contain(i =>
+            i.IsUnique &&
+            i.Properties.Select(p => p.Name).SequenceEqual(new[] { nameof(EventStaffAssignment.EventId), nameof(EventStaffAssignment.UserId) }));
+
         // 7. Row-level FOR UPDATE SQL must explicitly project PostgreSQL system column `xmin`
         var targetId = Guid.NewGuid();
         var forUpdateSql = context.Events
@@ -106,6 +116,8 @@ public class PersistenceModelTests
         (await context.Semesters.CountAsync()).Should().Be(2);
         (await context.Events.CountAsync()).Should().Be(8);
         (await context.EventScannerAssignments.CountAsync()).Should().BeGreaterOrEqualTo(8);
+        (await context.EventVipGuests.CountAsync()).Should().Be(4);
+        (await context.EventStaffAssignments.CountAsync()).Should().BeGreaterOrEqualTo(2);
 
         var users = await context.Users.ToListAsync();
         users.Should().HaveCount(7);

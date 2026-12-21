@@ -18,6 +18,8 @@ public class StudentEventDbContext : DbContext
     public DbSet<Event> Events => Set<Event>();
     public DbSet<EventApprovalLog> EventApprovalLogs => Set<EventApprovalLog>();
     public DbSet<EventScannerAssignment> EventScannerAssignments => Set<EventScannerAssignment>();
+    public DbSet<EventStaffAssignment> EventStaffAssignments => Set<EventStaffAssignment>();
+    public DbSet<EventVipGuest> EventVipGuests => Set<EventVipGuest>();
     public DbSet<Registration> Registrations => Set<Registration>();
     public DbSet<CheckIn> CheckIns => Set<CheckIn>();
     public DbSet<Feedback> Feedbacks => Set<Feedback>();

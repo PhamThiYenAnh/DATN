@@ -80,7 +80,7 @@ public class AppealsController : ControllerBase
     }
 
     [HttpGet("appeals")]
-    [Authorize(Roles = "EventManager,Admin")]
+    [Authorize]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<AbsenceAppealDto>>>> GetAppeals(
         [FromQuery] AppealStatus? status,
         [FromQuery] Guid? eventId,
@@ -97,7 +97,7 @@ public class AppealsController : ControllerBase
     }
 
     [HttpPost("appeals/{id:guid}/approve")]
-    [Authorize(Roles = "EventManager,Admin")]
+    [Authorize]
     public async Task<ActionResult<ApiResponse<AbsenceAppealDto>>> ApproveAppeal(
         Guid id,
         [FromBody] ApproveAppealRequest? request,
@@ -114,7 +114,7 @@ public class AppealsController : ControllerBase
     }
 
     [HttpPost("appeals/{id:guid}/reject")]
-    [Authorize(Roles = "EventManager,Admin")]
+    [Authorize]
     public async Task<ActionResult<ApiResponse<AbsenceAppealDto>>> RejectAppeal(
         Guid id,
         [FromBody] RejectAppealRequest request,

@@ -76,8 +76,11 @@ internal sealed class InMemoryFileStorageService : IFileStorageService
 
 internal sealed class StubExcelExportService : IExcelExportService
 {
-    public byte[] ExportDrlReport(string sheetName, IReadOnlyList<DrlExportRowDto> rows) =>
-        System.Text.Encoding.UTF8.GetBytes($"XLSX:{sheetName}:{rows.Count}");
+    public byte[] ExportDrlReport(
+        string sheetName,
+        IReadOnlyList<DrlExportRowDto> rows,
+        IReadOnlyList<VipGuestExportRowDto>? vipGuests = null) =>
+        System.Text.Encoding.UTF8.GetBytes($"XLSX:{sheetName}:{rows.Count}:{vipGuests?.Count ?? 0}");
 
     public byte[] ExportUniversityDrlReport(
         IReadOnlyList<StudentEvent.Application.DTOs.Catalog.DrlCategoryDto> categories,

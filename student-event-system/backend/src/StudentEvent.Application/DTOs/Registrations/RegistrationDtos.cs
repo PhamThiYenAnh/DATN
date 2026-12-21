@@ -26,7 +26,9 @@ public record RegistrationDto(
     DateTimeOffset? UpdatedAt = null,
     Guid? AppealId = null,
     AppealStatus? AppealStatus = null,
-    string? AppealReviewNote = null);
+    string? AppealReviewNote = null,
+    TicketTier Tier = TicketTier.Standard,
+    string? SeatLabel = null);
 
 public record EventParticipantDto(
     Guid RegistrationId,
@@ -39,7 +41,9 @@ public record EventParticipantDto(
     string? TicketCode,
     DateTimeOffset RegisteredAt,
     DateTimeOffset? CheckInTime,
-    DateTimeOffset? CheckOutTime);
+    DateTimeOffset? CheckOutTime,
+    TicketTier Tier = TicketTier.Standard,
+    string? SeatLabel = null);
 
 public record EventRegistrationsSummaryDto(
     Guid EventId,
@@ -50,4 +54,6 @@ public record EventRegistrationsSummaryDto(
     int AttendedCount,
     int NoShowCount,
     int CancelledCount,
-    IReadOnlyList<EventParticipantDto> Participants);
+    IReadOnlyList<EventParticipantDto> Participants,
+    int VipCapacity = 0,
+    int VipOccupiedCount = 0);

@@ -211,9 +211,9 @@ export function AdminUsersPage() {
   async function handleDownloadTemplate() {
     try {
       await adminManagementApi.downloadStudentImportTemplate();
-      toast.success('Đã tải xuống file Excel mẫu.');
+      toast.success('Đã tải xuống tệp Excel mẫu.');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Không tải được file mẫu.');
+      toast.error(err instanceof Error ? err.message : 'Không tải được tệp mẫu.');
     }
   }
 
@@ -226,7 +226,7 @@ export function AdminUsersPage() {
   async function handleImportExcelSubmit(e: FormEvent) {
     e.preventDefault();
     if (!importFile) {
-      toast.error('Vui lòng chọn file Excel (.xlsx).');
+      toast.error('Vui lòng chọn tệp Excel (.xlsx).');
       return;
     }
 
@@ -235,13 +235,13 @@ export function AdminUsersPage() {
       const result = await adminManagementApi.importStudentsExcel(importFile);
       setImportResult(result);
       if (result.successCount > 0) {
-        toast.success(`Import thành công ${result.successCount}/${result.totalRows} sinh viên.`);
+        toast.success(`Nhập thành công ${result.successCount}/${result.totalRows} sinh viên.`);
         await loadUsers();
       } else {
-        toast.warning('Không có dòng hợp lệ nào được import. Vui lòng kiểm tra bảng lỗi.');
+        toast.warning('Không có dòng hợp lệ nào được nhập. Vui lòng kiểm tra bảng lỗi.');
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Import Excel thất bại.');
+      toast.error(err instanceof Error ? err.message : 'Nhập dữ liệu Excel thất bại.');
     } finally {
       setImporting(false);
     }
@@ -305,7 +305,7 @@ export function AdminUsersPage() {
             Quản lý Tài khoản 4 Vai trò DNU
           </h1>
           <p className="text-sm text-[#7A7068] dark:text-[#9C9289]">
-            Quản lý tài khoản Admin CTSV, Chủ nhiệm Sự kiện, Người Soát Vé và Sinh viên DNU; hỗ trợ Import Excel.
+            Quản lý tài khoản Quản trị viên CTSV, Chủ nhiệm Sự kiện, Người Soát Vé và Sinh viên DNU; hỗ trợ nhập danh sách từ Excel.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -318,13 +318,17 @@ export function AdminUsersPage() {
             }}
           >
             <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
-            Import Excel Sinh viên
+            Nhập Excel Sinh viên
           </Button>
           <Button onClick={openCreateModal}>
             <UserPlus className="h-4 w-4" />
             Tạo tài khoản
           </Button>
         </div>
+      </div>
+
+      <div className="rounded-2xl border border-[#FAD4B8] bg-[#FFF5EE] px-4 py-3 text-xs leading-relaxed text-[#7C2D12] dark:border-[#F36F21]/30 dark:bg-[#F36F21]/12 dark:text-[#FFD0AD]">
+        <strong>Lưu ý phân quyền theo sự kiện:</strong> Vai trò tài khoản tại đây chỉ xác định cổng làm việc mặc định. Để giao quyền <strong>Chủ nhiệm, Soát vé, Lễ tân VIP hay Trợ lý</strong> cho từng sự kiện cụ thể (cô lập, không ảnh hưởng sự kiện khác), vui lòng cấu hình trong mục <strong>[Phân quyền Sự kiện]</strong> của sự kiện đó.
       </div>
 
       {/* Filters */}
@@ -354,7 +358,7 @@ export function AdminUsersPage() {
             className="rounded-xl border border-[#E2DAD1] bg-white px-3 py-2 text-sm dark:border-[#38322D] dark:bg-[#161412]"
           >
             <option value="">Tất cả 4 vai trò</option>
-            <option value="Admin">Admin (Phòng CTSV)</option>
+            <option value="Admin">Quản trị viên (Phòng CTSV)</option>
             <option value="EventManager">Chủ nhiệm Sự kiện</option>
             <option value="TicketScanner">Người Soát Vé</option>
             <option value="Student">Sinh viên DNU</option>
@@ -533,6 +537,10 @@ export function AdminUsersPage() {
               </button>
             </div>
 
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] leading-relaxed text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/12 dark:text-amber-200">
+              Lưu ý: Vai trò tài khoản chỉ xác định cổng mặc định. Để giao quyền Chủ nhiệm, Soát vé, Lễ tân VIP hay Trợ lý cho từng sự kiện cụ thể, vui lòng cấu hình trong mục <strong>[Phân quyền Sự kiện]</strong> của sự kiện đó.
+            </div>
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">
@@ -543,10 +551,10 @@ export function AdminUsersPage() {
                   onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}
                   className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm dark:border-[#38322D] dark:bg-[#161412]"
                 >
-                  <option value="Student">Sinh viên DNU (Student)</option>
-                  <option value="TicketScanner">Người Soát Vé (TicketScanner)</option>
-                  <option value="EventManager">Chủ nhiệm Sự kiện (EventManager)</option>
-                  <option value="Admin">Quản trị viên CTSV (Admin)</option>
+                  <option value="Student">Sinh viên DNU</option>
+                  <option value="TicketScanner">Người Soát Vé</option>
+                  <option value="EventManager">Chủ nhiệm Sự kiện</option>
+                  <option value="Admin">Quản trị viên CTSV</option>
                 </select>
               </div>
               <div>
@@ -662,7 +670,7 @@ export function AdminUsersPage() {
             <div className="flex items-center justify-between border-b border-[#EFEAE4] pb-3 dark:border-[#2B2623]">
               <h2 className="flex items-center gap-2 text-lg font-bold text-[#181512] dark:text-[#FAF6F3]">
                 <FileSpreadsheet className="h-5 w-5 text-emerald-600" />
-                Import danh sách Sinh viên từ Excel (.xlsx)
+                Nhập danh sách Sinh viên từ Excel (.xlsx)
               </h2>
               <button type="button" onClick={() => setImportModalOpen(false)}>
                 <X className="h-5 w-5 text-[#7A7068] dark:text-[#9C9289]" />
@@ -671,12 +679,12 @@ export function AdminUsersPage() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F7F4F0] p-3.5 text-xs text-[#5C534D] dark:bg-[#211E1B] dark:text-[#C7BEB6]">
               <span>
-                File mẫu gồm các cột:{' '}
+                Tệp mẫu giữ nguyên tiêu đề cột:{' '}
                 <strong>StudentCode, FullName, Email, FacultyCode, PhoneNumber, InitialPassword</strong>.
               </span>
               <Button type="button" variant="outline" size="sm" onClick={() => void handleDownloadTemplate()}>
                 <Download className="h-3.5 w-3.5" />
-                Tải file mẫu .xlsx
+                Tải tệp mẫu .xlsx
               </Button>
             </div>
 
@@ -684,7 +692,7 @@ export function AdminUsersPage() {
               <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#E2DAD1] p-6 text-center hover:border-brand-400 dark:border-[#38322D]">
                 <Upload className="h-6 w-6 text-brand-600" />
                 <span className="text-sm font-medium text-[#3F3832] dark:text-[#D5CCC4]">
-                  {importFile ? importFile.name : 'Nhấn để chọn file .xlsx danh sách sinh viên'}
+                  {importFile ? importFile.name : 'Nhấn để chọn tệp .xlsx danh sách sinh viên'}
                 </span>
                 <span className="text-xs text-[#8A8078] dark:text-[#8E847C]">Dung lượng tối đa 5MB</span>
                 <input
@@ -700,7 +708,7 @@ export function AdminUsersPage() {
                   Đóng
                 </Button>
                 <Button type="submit" disabled={importing || !importFile}>
-                  {importing ? 'Đang xử lý...' : 'Bắt đầu Import'}
+                  {importing ? 'Đang xử lý...' : 'Bắt đầu nhập dữ liệu'}
                 </Button>
               </div>
             </form>

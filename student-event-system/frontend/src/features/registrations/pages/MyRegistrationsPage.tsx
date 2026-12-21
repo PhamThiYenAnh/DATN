@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Award, CalendarDays, FileCheck2, List, QrCode, ScanLine, Star, Trash2 } from 'lucide-react';
+import { Award, CalendarDays, Crown, FileCheck2, List, QrCode, ScanLine, Star, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -31,11 +31,11 @@ const statusTone: Record<RegistrationStatus, 'success' | 'warning' | 'neutral' |
 };
 
 const statusLabel: Record<RegistrationStatus, string> = {
-  Confirmed: 'Confirmed',
-  Waitlisted: 'Waitlisted',
-  Cancelled: 'Cancelled',
-  Attended: 'Attended',
-  NoShow: 'NoShow',
+  Confirmed: 'Đã xác nhận',
+  Waitlisted: 'Danh sách chờ',
+  Cancelled: 'Đã hủy',
+  Attended: 'Đã tham dự',
+  NoShow: 'Vắng mặt',
   Excused: 'Vắng có phép',
 };
 
@@ -84,7 +84,7 @@ export function MyRegistrationsPage() {
   async function handleDownloadCert(certId: string, code: string) {
     try {
       await certificatesApi.downloadPdf(certId, `Certificate_${code}.pdf`);
-      toast.success('Đang tải file PDF chứng nhận.');
+      toast.success('Đang tải tệp PDF chứng nhận.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Không tải được chứng nhận.');
     }
@@ -213,11 +213,23 @@ export function MyRegistrationsPage() {
                 return (
                   <Card
                     key={reg.id}
-                    className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                    className={cn(
+                      'flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between',
+                      reg.tier === 'Vip' &&
+                        'border-amber-400/80 bg-gradient-to-r from-[#FFFDF7] to-white dark:border-amber-500/50 dark:from-amber-500/10 dark:to-[#1B1917]'
+                    )}
                   >
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge tone={statusTone[reg.status]}>{statusLabel[reg.status]}</Badge>
+                        {reg.tier === 'Vip' ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-500 to-[#F36F21] px-2.5 py-0.5 text-xs font-extrabold text-white shadow-sm">
+                            <Crown className="h-3 w-3 fill-amber-200" aria-hidden="true" />
+                            ★ VÉ ƯU TIÊN HẠNG VIP{reg.seatLabel ? ` · ${reg.seatLabel}` : ''}
+                          </span>
+                        ) : (
+                          <Badge tone="neutral">Vé Sinh viên Phổ thông</Badge>
+                        )}
                         <Badge tone="brand">+{reg.drlPoints} ĐRL</Badge>
                         {reg.ticketCode && (
                           <span className="font-mono text-xs font-semibold text-[#5C534D] dark:text-[#C7BEB6]">
@@ -240,8 +252,8 @@ export function MyRegistrationsPage() {
                       </p>
                       {reg.checkInTime && (
                         <p className="text-xs text-emerald-700 dark:text-emerald-400">
-                          Check-in: {formatDateTime(reg.checkInTime)}
-                          {reg.checkOutTime ? ` · Check-out: ${formatDateTime(reg.checkOutTime)}` : ''}
+                          Điểm danh vào: {formatDateTime(reg.checkInTime)}
+                          {reg.checkOutTime ? ` · Điểm danh ra: ${formatDateTime(reg.checkOutTime)}` : ''}
                         </p>
                       )}
                       {reg.appealStatus === 'Rejected' && reg.appealReviewNote && (
@@ -345,6 +357,8 @@ export function MyRegistrationsPage() {
           eventStartTime={qrTicket.eventStartTime}
           eventEndTime={qrTicket.eventEndTime}
           eventLocation={qrTicket.eventLocation}
+          tier={qrTicket.tier}
+          seatLabel={qrTicket.seatLabel}
         />
       )}
 

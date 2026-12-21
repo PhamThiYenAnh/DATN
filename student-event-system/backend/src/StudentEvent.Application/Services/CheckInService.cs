@@ -76,6 +76,8 @@ public class CheckInService : ICheckInService
     private readonly IValidator<ConfirmScanRequest> _confirmScanValidator;
     private readonly IRealtimeNotifier _realtimeNotifier;
     private readonly ISuspiciousCheckInLogRepository? _suspiciousLogRepository;
+    private readonly IEventPermissionService? _permissionService;
+    private readonly IEventVipGuestRepository? _vipGuestRepository;
 
     public CheckInService(
         IEventRepository eventRepository,
@@ -92,7 +94,9 @@ public class CheckInService : ICheckInService
         IValidator<ScanTicketRequest> scanTicketValidator,
         IValidator<ConfirmScanRequest> confirmScanValidator,
         IRealtimeNotifier? realtimeNotifier = null,
-        ISuspiciousCheckInLogRepository? suspiciousLogRepository = null)
+        ISuspiciousCheckInLogRepository? suspiciousLogRepository = null,
+        IEventPermissionService? permissionService = null,
+        IEventVipGuestRepository? vipGuestRepository = null)
     {
         _eventRepository = eventRepository;
         _scannerAssignmentRepository = scannerAssignmentRepository;
@@ -109,6 +113,8 @@ public class CheckInService : ICheckInService
         _confirmScanValidator = confirmScanValidator;
         _realtimeNotifier = realtimeNotifier ?? NoOpRealtimeNotifier.Instance;
         _suspiciousLogRepository = suspiciousLogRepository;
+        _permissionService = permissionService;
+        _vipGuestRepository = vipGuestRepository;
     }
 
     public async Task<DynamicQrResponseDto> GetDynamicQrAsync(
@@ -121,14 +127,7 @@ public class CheckInService : ICheckInService
         var ev = await _eventRepository.GetByIdAsync(eventId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
 
-        await EventOwnershipHelper.EnsureCanManageEventAsync(
-            ev,
-            actorUserId,
-            actorRole,
-            _userRepository,
-            "Bạn không phải Chủ nhiệm phụ trách sự kiện này để chiếu mã QR động.",
-            "FORBIDDEN_EVENT",
-            cancellationToken);
+        await EnsureLiveQrPermissionAsync(ev, actorUserId, actorRole, cancellationToken);
 
         if (ev.Status != EventStatus.Approved && ev.Status != EventStatus.Completed)
         {
@@ -345,17 +344,34 @@ public class CheckInService : ICheckInService
         var requestedEvent = await _eventRepository.GetByIdAsync(eventId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
 
-        await EventOwnershipHelper.EnsureCanOperateCheckInDeskAsync(
-            requestedEvent,
-            staffUserId,
-            staffRole,
-            _userRepository,
-            _scannerAssignmentRepository,
-            cancellationToken: cancellationToken);
+        await EnsureScannerPermissionAsync(requestedEvent, staffUserId, staffRole, cancellationToken);
+
+        EventVipGuest? vipGuest = null;
+        if (_vipGuestRepository is not null && trimmedQuery.StartsWith("DNU-VIP-", StringComparison.OrdinalIgnoreCase))
+        {
+            vipGuest = await _vipGuestRepository.FindMatchForCheckInAsync(eventId, trimmedQuery, cancellationToken);
+            if (vipGuest is not null)
+            {
+                return await BuildVipInspectionDtoAsync(vipGuest, requestedEvent, cancellationToken);
+            }
+        }
 
         var registration = await _registrationRepository.GetByTicketCodeAsync(trimmedQuery, cancellationToken)
-            ?? await _registrationRepository.GetByEventAndStudentCodeAsync(eventId, trimmedQuery.ToUpperInvariant(), cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy vé hoặc lượt đăng ký khớp với mã '{trimmedQuery}'.", "TICKET_NOT_FOUND");
+            ?? await _registrationRepository.GetByEventAndStudentCodeAsync(eventId, trimmedQuery.ToUpperInvariant(), cancellationToken);
+
+        if (registration is null && _vipGuestRepository is not null)
+        {
+            vipGuest = await _vipGuestRepository.FindMatchForCheckInAsync(eventId, trimmedQuery, cancellationToken);
+            if (vipGuest is not null)
+            {
+                return await BuildVipInspectionDtoAsync(vipGuest, requestedEvent, cancellationToken);
+            }
+        }
+
+        if (registration is null)
+        {
+            throw new NotFoundException($"Không tìm thấy vé hoặc lượt đăng ký khớp với mã '{trimmedQuery}'.", "TICKET_NOT_FOUND");
+        }
 
         var student = registration.Student
             ?? await _userRepository.GetByIdWithDetailsAsync(registration.StudentId, cancellationToken)
@@ -500,7 +516,12 @@ public class CheckInService : ICheckInService
             verdict,
             verdictMessage,
             canConfirmCheckIn,
-            canConfirmCheckOut);
+            canConfirmCheckOut,
+            TicketTier: registration.Tier,
+            IsExternalVipGuest: false,
+            VipTitleOrOrganization: null,
+            SeatLabel: registration.SeatLabel,
+            ReceptionNote: null);
     }
 
     public async Task<CheckInActionResultDto> ConfirmScanAsync(
@@ -514,15 +535,26 @@ public class CheckInService : ICheckInService
         var requestedEvent = await _eventRepository.GetByIdAsync(request.EventId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
 
-        await EventOwnershipHelper.EnsureCanOperateCheckInDeskAsync(
-            requestedEvent,
-            staffUserId,
-            staffRole,
-            _userRepository,
-            _scannerAssignmentRepository,
-            cancellationToken: cancellationToken);
+        await EnsureScannerPermissionAsync(requestedEvent, staffUserId, staffRole, cancellationToken);
 
         var query = request.TicketCodeOrStudentCode.Trim();
+        var staffUser = await _userRepository.GetByIdAsync(staffUserId, cancellationToken);
+
+        if (_vipGuestRepository is not null && query.StartsWith("DNU-VIP-", StringComparison.OrdinalIgnoreCase))
+        {
+            var matchedVip = await _vipGuestRepository.FindMatchForCheckInAsync(request.EventId, query, cancellationToken);
+            if (matchedVip is not null)
+            {
+                return await ApplyVipGuestCheckInOrOutAsync(
+                    requestedEvent,
+                    matchedVip,
+                    request.CheckType,
+                    staffUserId,
+                    staffUser?.FullName,
+                    cancellationToken);
+            }
+        }
+
         var registration = await _registrationRepository.GetByTicketCodeAsync(query, cancellationToken);
         var method = CheckInMethod.TicketScan;
 
@@ -533,6 +565,21 @@ public class CheckInService : ICheckInService
                 query.ToUpperInvariant(),
                 cancellationToken);
             method = CheckInMethod.Manual;
+        }
+
+        if (registration is null && _vipGuestRepository is not null)
+        {
+            var matchedVip = await _vipGuestRepository.FindMatchForCheckInAsync(request.EventId, query, cancellationToken);
+            if (matchedVip is not null)
+            {
+                return await ApplyVipGuestCheckInOrOutAsync(
+                    requestedEvent,
+                    matchedVip,
+                    request.CheckType,
+                    staffUserId,
+                    staffUser?.FullName,
+                    cancellationToken);
+            }
         }
 
         if (registration is null)
@@ -552,8 +599,6 @@ public class CheckInService : ICheckInService
         {
             throw new ForbiddenException("Tài khoản sinh viên đang bị vô hiệu hóa.", "ACCOUNT_INACTIVE");
         }
-
-        var staffUser = await _userRepository.GetByIdAsync(staffUserId, cancellationToken);
 
         return await ApplyCheckInOrOutAsync(
             requestedEvent,
@@ -579,18 +624,40 @@ public class CheckInService : ICheckInService
     {
         await ValidationHelper.ValidateAndThrowAsync(_scanTicketValidator, request, cancellationToken);
 
+        Event? preloadedRequestedEvent = null;
         if (request.EventId.HasValue)
         {
-            var requestedEvent = await _eventRepository.GetByIdAsync(request.EventId.Value, cancellationToken)
+            preloadedRequestedEvent = await _eventRepository.GetByIdAsync(request.EventId.Value, cancellationToken)
                 ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
 
-            await EventOwnershipHelper.EnsureCanOperateCheckInDeskAsync(
-                requestedEvent,
-                staffUserId,
-                staffRole,
-                _userRepository,
-                _scannerAssignmentRepository,
-                cancellationToken: cancellationToken);
+            await EnsureScannerPermissionAsync(preloadedRequestedEvent, staffUserId, staffRole, cancellationToken);
+        }
+
+        var staffUser = await _userRepository.GetByIdAsync(staffUserId, cancellationToken);
+
+        if (!string.IsNullOrWhiteSpace(request.TicketCode) && _vipGuestRepository is not null)
+        {
+            var trimmedCode = request.TicketCode.Trim();
+            var matchedVip = await _vipGuestRepository.GetByTicketCodeAsync(trimmedCode, cancellationToken);
+            if (matchedVip is not null)
+            {
+                var vipEvent = preloadedRequestedEvent ?? await _eventRepository.GetByIdAsync(matchedVip.EventId, cancellationToken)
+                    ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
+
+                await EnsureScannerPermissionAsync(vipEvent, staffUserId, staffRole, cancellationToken);
+                if (request.EventId.HasValue && matchedVip.EventId != request.EventId.Value)
+                {
+                    throw new ConflictException("Mã vé VIP này thuộc về một sự kiện khác.", "EVENT_MISMATCH");
+                }
+
+                return await ApplyVipGuestCheckInOrOutAsync(
+                    vipEvent,
+                    matchedVip,
+                    request.CheckType,
+                    staffUserId,
+                    staffUser?.FullName,
+                    cancellationToken);
+            }
         }
 
         Registration? registration;
@@ -620,13 +687,7 @@ public class CheckInService : ICheckInService
         var ev = await _eventRepository.GetByIdAsync(registration.EventId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
 
-        await EventOwnershipHelper.EnsureCanOperateCheckInDeskAsync(
-            ev,
-            staffUserId,
-            staffRole,
-            _userRepository,
-            _scannerAssignmentRepository,
-            cancellationToken: cancellationToken);
+        await EnsureScannerPermissionAsync(ev, staffUserId, staffRole, cancellationToken);
 
         if (request.EventId.HasValue && registration.EventId != request.EventId.Value)
         {
@@ -640,8 +701,6 @@ public class CheckInService : ICheckInService
         {
             throw new ForbiddenException("Tài khoản sinh viên đang bị vô hiệu hóa.", "ACCOUNT_INACTIVE");
         }
-
-        var staffUser = await _userRepository.GetByIdAsync(staffUserId, cancellationToken);
 
         return await ApplyCheckInOrOutAsync(
             ev,
@@ -668,20 +727,46 @@ public class CheckInService : ICheckInService
         var ev = await _eventRepository.GetByIdAsync(eventId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
 
-        await EventOwnershipHelper.EnsureCanOperateCheckInDeskAsync(
-            ev,
-            actorUserId,
-            actorRole,
-            _userRepository,
-            _scannerAssignmentRepository,
-            cancellationToken: cancellationToken);
+        await EnsureScannerPermissionAsync(ev, actorUserId, actorRole, cancellationToken);
 
         var regs = await _registrationRepository.GetByEventIdAsync(eventId, null, cancellationToken);
         var eligible = regs
             .Where(r => r.Status is RegistrationStatus.Confirmed or RegistrationStatus.Attended or RegistrationStatus.NoShow)
             .ToList();
 
-        var items = eligible.Select(r =>
+        var items = new List<AttendanceItemDto>();
+
+        if (_vipGuestRepository is not null)
+        {
+            var vipGuests = await _vipGuestRepository.GetByEventIdAsync(eventId, cancellationToken);
+            foreach (var v in vipGuests.Where(x => x.Status != VipGuestStatus.Cancelled))
+            {
+                var stage = v.CheckInTime is null
+                    ? "Chưa đến"
+                    : (ev.RequireCheckOut && !v.CheckOutTime.HasValue ? "Đã Check-in" : "Hoàn thành");
+
+                items.Add(new AttendanceItemDto(
+                    v.Id,
+                    v.Id,
+                    "VIP",
+                    v.FullName,
+                    v.TitleOrOrganization,
+                    v.TicketCode,
+                    MapVipStatusToRegistrationStatus(v.Status),
+                    stage,
+                    v.CheckInTime,
+                    v.CheckOutTime,
+                    v.CheckInTime.HasValue ? CheckInMethod.TicketScan : null,
+                    v.VerifiedByUser?.FullName,
+                    TicketTier.Vip,
+                    IsExternalVipGuest: true,
+                    VipTitleOrOrganization: v.TitleOrOrganization,
+                    SeatLabel: v.SeatLabel,
+                    ReceptionNote: v.ReceptionNote));
+            }
+        }
+
+        items.AddRange(eligible.Select(r =>
         {
             string stage;
             if (r.CheckIn is null)
@@ -709,8 +794,13 @@ public class CheckInService : ICheckInService
                 r.CheckIn?.CheckInTime,
                 r.CheckIn?.CheckOutTime,
                 r.CheckIn?.CheckInMethod,
-                r.CheckIn?.VerifiedByUser?.FullName);
-        }).ToList();
+                r.CheckIn?.VerifiedByUser?.FullName,
+                r.Tier,
+                IsExternalVipGuest: false,
+                VipTitleOrOrganization: null,
+                SeatLabel: r.SeatLabel,
+                ReceptionNote: null);
+        }));
 
         return new EventAttendanceSummaryDto(
             ev.Id,
@@ -732,14 +822,28 @@ public class CheckInService : ICheckInService
         var ev = await _eventRepository.GetByIdAsync(eventId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
 
-        await EventOwnershipHelper.EnsureCanManageEventAsync(
-            ev,
-            actorUserId,
-            actorRole,
-            _userRepository,
-            "Bạn không có quyền xem nhật ký cảnh báo gian lận điểm danh của sự kiện thuộc Chủ nhiệm khác.",
-            "FORBIDDEN_EVENT",
-            cancellationToken);
+        if (_permissionService is not null)
+        {
+            await _permissionService.EnsurePermissionAsync(
+                ev,
+                actorUserId,
+                actorRole,
+                EventPermission.ManageRegistrationsAndAppeals,
+                "Bạn không có quyền xem nhật ký cảnh báo gian lận điểm danh của sự kiện này.",
+                "FORBIDDEN_EVENT",
+                cancellationToken);
+        }
+        else
+        {
+            await EventOwnershipHelper.EnsureCanManageEventAsync(
+                ev,
+                actorUserId,
+                actorRole,
+                _userRepository,
+                "Bạn không có quyền xem nhật ký cảnh báo gian lận điểm danh của sự kiện thuộc Chủ nhiệm khác.",
+                "FORBIDDEN_EVENT",
+                cancellationToken);
+        }
 
         if (_suspiciousLogRepository is null)
         {
@@ -807,6 +911,7 @@ public class CheckInService : ICheckInService
         var now = _clock.UtcNow;
         var existingCheckIn = await _checkInRepository.GetByRegistrationIdAsync(registration.Id, cancellationToken);
         Notification? completionNotif = null;
+        Notification? vipAlertNotif = null;
 
         if (checkType == DynamicQrCheckType.CheckIn)
         {
@@ -849,6 +954,20 @@ public class CheckInService : ICheckInService
             };
 
             await _checkInRepository.AddAsync(existingCheckIn, cancellationToken);
+
+            if (registration.Tier == TicketTier.Vip && ev.ManagerUserId != Guid.Empty)
+            {
+                vipAlertNotif = new Notification
+                {
+                    UserId = ev.ManagerUserId,
+                    Title = "★ Đón tiếp Khách VIP tại cổng",
+                    Content = $"★ Đón tiếp VIP: {student.FullName} - {student.StudentCode ?? "SV"} vừa Check-in tại cổng (Ghế {registration.SeatLabel ?? "VIP"}).",
+                    Type = NotificationType.CheckInConfirmed,
+                    ReferenceUrl = $"/manager/events/{ev.Id}/registrations",
+                    CreatedAt = now
+                };
+                await _notificationRepository.AddAsync(vipAlertNotif, cancellationToken);
+            }
 
             if (!ev.RequireCheckOut)
             {
@@ -965,6 +1084,20 @@ public class CheckInService : ICheckInService
                 cancellationToken);
         }
 
+        if (vipAlertNotif is not null)
+        {
+            await _realtimeNotifier.NotifyUserAsync(
+                vipAlertNotif.UserId,
+                new RealtimeNotificationPayload(
+                    vipAlertNotif.Id,
+                    vipAlertNotif.Title,
+                    vipAlertNotif.Content,
+                    vipAlertNotif.Type,
+                    vipAlertNotif.ReferenceUrl,
+                    vipAlertNotif.CreatedAt),
+                cancellationToken);
+        }
+
         // Broadcast live attendance counts + welcome banner to auditorium screen (event-room:{eventId})
         var allRegs = await _registrationRepository.GetByEventIdAsync(ev.Id, null, cancellationToken);
         var eligible = allRegs
@@ -999,8 +1132,347 @@ public class CheckInService : ICheckInService
             existingCheckIn.CheckInTime,
             existingCheckIn.CheckOutTime,
             distanceMeters,
-            verifiedByName);
+            verifiedByName,
+            TicketTier: registration.Tier,
+            IsExternalVipGuest: false,
+            VipTitleOrOrganization: null,
+            SeatLabel: registration.SeatLabel,
+            ReceptionNote: null);
     }
+
+    private async Task EnsureLiveQrPermissionAsync(
+        Event ev,
+        Guid actorUserId,
+        UserRole actorRole,
+        CancellationToken cancellationToken)
+    {
+        if (_permissionService is not null)
+        {
+            await _permissionService.EnsurePermissionAsync(
+                ev,
+                actorUserId,
+                actorRole,
+                EventPermission.ProjectLiveQr,
+                "Bạn không có quyền chiếu mã QR động cho sự kiện này.",
+                "FORBIDDEN_EVENT",
+                cancellationToken);
+            return;
+        }
+
+        await EventOwnershipHelper.EnsureCanManageEventAsync(
+            ev,
+            actorUserId,
+            actorRole,
+            _userRepository,
+            "Bạn không phải Chủ nhiệm phụ trách sự kiện này để chiếu mã QR động.",
+            "FORBIDDEN_EVENT",
+            cancellationToken);
+    }
+
+    private async Task EnsureScannerPermissionAsync(
+        Event ev,
+        Guid actorUserId,
+        UserRole actorRole,
+        CancellationToken cancellationToken)
+    {
+        if (_permissionService is not null)
+        {
+            var errorCode = actorRole == UserRole.TicketScanner ? "FORBIDDEN_SCANNER_EVENT" : "FORBIDDEN_EVENT";
+            var msg = actorRole == UserRole.TicketScanner
+                ? "Bạn chưa được phân công soát vé cho sự kiện này."
+                : "Bạn không có quyền điểm danh cho sự kiện này.";
+
+            await _permissionService.EnsurePermissionAsync(
+                ev,
+                actorUserId,
+                actorRole,
+                EventPermission.OperateScanner,
+                msg,
+                errorCode,
+                cancellationToken);
+            return;
+        }
+
+        await EventOwnershipHelper.EnsureCanOperateCheckInDeskAsync(
+            ev,
+            actorUserId,
+            actorRole,
+            _userRepository,
+            _scannerAssignmentRepository,
+            cancellationToken: cancellationToken);
+    }
+
+    private async Task<TicketInspectionDto> BuildVipInspectionDtoAsync(
+        EventVipGuest vipGuest,
+        Event requestedEvent,
+        CancellationToken cancellationToken)
+    {
+        var ticketEvent = vipGuest.Event
+            ?? await _eventRepository.GetByIdAsync(vipGuest.EventId, cancellationToken)
+            ?? requestedEvent;
+
+        string? verifiedByName = vipGuest.VerifiedByUser?.FullName;
+        if (verifiedByName is null && vipGuest.VerifiedByUserId.HasValue)
+        {
+            var verifier = await _userRepository.GetByIdAsync(vipGuest.VerifiedByUserId.Value, cancellationToken);
+            verifiedByName = verifier?.FullName;
+        }
+
+        var isAssignedEventMatch = vipGuest.EventId == requestedEvent.Id;
+        var now = _clock.UtcNow;
+
+        TicketVerificationVerdict verdict;
+        string verdictMessage;
+        var canConfirmCheckIn = false;
+        var canConfirmCheckOut = false;
+
+        if (!isAssignedEventMatch)
+        {
+            verdict = TicketVerificationVerdict.CancelledOrInvalid;
+            verdictMessage = $"SAI SỰ KIỆN: Thiệp mời VIP này thuộc sự kiện \"{ticketEvent.Title}\", không khớp sự kiện đang kiểm soát.";
+        }
+        else if (vipGuest.Status == VipGuestStatus.Cancelled)
+        {
+            verdict = TicketVerificationVerdict.CancelledOrInvalid;
+            verdictMessage = "Thiệp mời VIP này đã bị hủy trước đó.";
+        }
+        else if (requestedEvent.Status != EventStatus.Approved)
+        {
+            verdict = TicketVerificationVerdict.CancelledOrInvalid;
+            verdictMessage = "Sự kiện hiện không ở trạng thái mở cổng đón tiếp.";
+        }
+        else if (!vipGuest.CheckInTime.HasValue)
+        {
+            var checkInOpenAt = requestedEvent.StartTime.AddMinutes(-60);
+            var checkInCloseAt = requestedEvent.EndTime.AddMinutes(30);
+
+            if (now < checkInOpenAt)
+            {
+                verdict = TicketVerificationVerdict.CancelledOrInvalid;
+                verdictMessage = $"Chưa đến khung giờ mở cổng đón tiếp (mở từ {checkInOpenAt.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy}).";
+            }
+            else if (now > checkInCloseAt)
+            {
+                verdict = TicketVerificationVerdict.CancelledOrInvalid;
+                verdictMessage = "Đã quá khung giờ đón tiếp Check-in của sự kiện này.";
+            }
+            else
+            {
+                verdict = TicketVerificationVerdict.EligibleForCheckIn;
+                verdictMessage = $"★ THIỆP MỜI ĐẠI BIỂU VIP HỢP LỆ — Mời Quý Đại biểu qua cổng VIP (Ghế {vipGuest.SeatLabel}).";
+                canConfirmCheckIn = true;
+            }
+        }
+        else if (!requestedEvent.RequireCheckOut || vipGuest.CheckOutTime.HasValue || vipGuest.Status == VipGuestStatus.CheckedOut)
+        {
+            verdict = TicketVerificationVerdict.AlreadyCompleted;
+            verdictMessage = vipGuest.CheckOutTime.HasValue
+                ? $"Đại biểu VIP đã hoàn tất Check-in ({vipGuest.CheckInTime.Value.ToOffset(TimeSpan.FromHours(7)):HH:mm}) & Check-out ({vipGuest.CheckOutTime.Value.ToOffset(TimeSpan.FromHours(7)):HH:mm})."
+                : $"Đại biểu VIP đã Check-in vào hội trường lúc {vipGuest.CheckInTime.Value.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy}.";
+        }
+        else
+        {
+            verdict = TicketVerificationVerdict.EligibleForCheckOut;
+            verdictMessage = $"ĐẠI BIỂU VIP ĐÃ CHECK-IN LÚC {vipGuest.CheckInTime.Value.ToOffset(TimeSpan.FromHours(7)):HH:mm} — Có thể xác nhận Check-out khi ra về.";
+            canConfirmCheckOut = true;
+        }
+
+        return new TicketInspectionDto(
+            vipGuest.Id,
+            "KHÁCH VIP",
+            vipGuest.FullName,
+            vipGuest.Email ?? string.Empty,
+            vipGuest.PhoneNumber,
+            AvatarUrl: null,
+            vipGuest.TitleOrOrganization,
+            ReputationScore: 100,
+            StudentIsActive: true,
+            vipGuest.Id,
+            vipGuest.TicketCode,
+            vipGuest.EventId,
+            ticketEvent.Title,
+            requestedEvent.Id,
+            isAssignedEventMatch,
+            MapVipStatusToRegistrationStatus(vipGuest.Status),
+            requestedEvent.RequireCheckOut,
+            vipGuest.CheckInTime,
+            vipGuest.CheckOutTime,
+            verifiedByName,
+            verdict,
+            verdictMessage,
+            canConfirmCheckIn,
+            canConfirmCheckOut,
+            TicketTier: TicketTier.Vip,
+            IsExternalVipGuest: true,
+            VipTitleOrOrganization: vipGuest.TitleOrOrganization,
+            SeatLabel: vipGuest.SeatLabel,
+            ReceptionNote: vipGuest.ReceptionNote);
+    }
+
+    private async Task<CheckInActionResultDto> ApplyVipGuestCheckInOrOutAsync(
+        Event ev,
+        EventVipGuest vipGuest,
+        DynamicQrCheckType checkType,
+        Guid staffUserId,
+        string? verifiedByName,
+        CancellationToken cancellationToken)
+    {
+        if (vipGuest.EventId != ev.Id)
+        {
+            throw new ConflictException("Mã vé VIP này thuộc về một sự kiện khác, không khớp sự kiện đang kiểm soát.", "EVENT_MISMATCH");
+        }
+
+        if (ev.Status != EventStatus.Approved)
+        {
+            throw new ConflictException("Sự kiện hiện không ở trạng thái mở cổng đón tiếp.", "EVENT_NOT_APPROVED");
+        }
+
+        if (vipGuest.Status == VipGuestStatus.Cancelled)
+        {
+            throw new ConflictException("Thiệp mời VIP này đã bị hủy.", "VIP_TICKET_CANCELLED");
+        }
+
+        var now = _clock.UtcNow;
+        Notification? vipAlertNotif = null;
+
+        if (checkType == DynamicQrCheckType.CheckIn)
+        {
+            var checkInOpenAt = ev.StartTime.AddMinutes(-60);
+            var checkInCloseAt = ev.EndTime.AddMinutes(30);
+
+            if (now < checkInOpenAt)
+            {
+                throw new ConflictException(
+                    $"Chưa đến khung giờ mở cổng đón tiếp (mở từ {checkInOpenAt.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy}).",
+                    "CHECKIN_TOO_EARLY");
+            }
+
+            if (now > checkInCloseAt)
+            {
+                throw new ConflictException("Đã quá khung giờ đón tiếp Check-in của sự kiện này.", "CHECKIN_WINDOW_CLOSED");
+            }
+
+            if (vipGuest.CheckInTime.HasValue)
+            {
+                throw new ConflictException(
+                    $"Đại biểu VIP đã Check-in trước đó lúc {vipGuest.CheckInTime.Value.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy}.",
+                    "ALREADY_CHECKED_IN");
+            }
+
+            vipGuest.CheckInTime = now;
+            vipGuest.Status = VipGuestStatus.CheckedIn;
+            vipGuest.VerifiedByUserId = staffUserId;
+            vipGuest.UpdatedAt = now;
+            _vipGuestRepository!.Update(vipGuest);
+
+            if (ev.ManagerUserId != Guid.Empty)
+            {
+                vipAlertNotif = new Notification
+                {
+                    UserId = ev.ManagerUserId,
+                    Title = "★ Đón tiếp Khách VIP tại cổng",
+                    Content = $"★ Đón tiếp VIP: {vipGuest.FullName} - {vipGuest.TitleOrOrganization} vừa Check-in tại cổng (Ghế {vipGuest.SeatLabel}).",
+                    Type = NotificationType.CheckInConfirmed,
+                    ReferenceUrl = $"/manager/events/{ev.Id}/registrations",
+                    CreatedAt = now
+                };
+                await _notificationRepository.AddAsync(vipAlertNotif, cancellationToken);
+            }
+        }
+        else
+        {
+            if (!ev.RequireCheckOut)
+            {
+                throw new ConflictException("Sự kiện này không yêu cầu Check-out.", "CHECKOUT_NOT_REQUIRED");
+            }
+
+            if (!vipGuest.CheckInTime.HasValue)
+            {
+                throw new ConflictException("Đại biểu VIP chưa Check-in nên không thể Check-out.", "NOT_CHECKED_IN");
+            }
+
+            if (vipGuest.CheckOutTime.HasValue)
+            {
+                throw new ConflictException("Đại biểu VIP đã Check-out trước đó.", "ALREADY_CHECKED_OUT");
+            }
+
+            vipGuest.CheckOutTime = now;
+            vipGuest.Status = VipGuestStatus.CheckedOut;
+            vipGuest.VerifiedByUserId = staffUserId;
+            vipGuest.UpdatedAt = now;
+            _vipGuestRepository!.Update(vipGuest);
+        }
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (vipAlertNotif is not null)
+        {
+            await _realtimeNotifier.NotifyUserAsync(
+                vipAlertNotif.UserId,
+                new RealtimeNotificationPayload(
+                    vipAlertNotif.Id,
+                    vipAlertNotif.Title,
+                    vipAlertNotif.Content,
+                    vipAlertNotif.Type,
+                    vipAlertNotif.ReferenceUrl,
+                    vipAlertNotif.CreatedAt),
+                cancellationToken);
+        }
+
+        // Broadcast updated attendance count including VIP guests
+        var allRegs = await _registrationRepository.GetByEventIdAsync(ev.Id, null, cancellationToken);
+        var eligible = allRegs
+            .Where(r => r.Status is RegistrationStatus.Confirmed or RegistrationStatus.Attended or RegistrationStatus.NoShow)
+            .ToList();
+        var activeVips = (await _vipGuestRepository!.GetByEventIdAsync(ev.Id, cancellationToken))
+            .Where(v => v.Status != VipGuestStatus.Cancelled)
+            .ToList();
+
+        var checkedInCount = eligible.Count(r => r.CheckIn is not null) + activeVips.Count(v => v.CheckInTime.HasValue);
+        var completedCount = eligible.Count(r => r.CheckIn is not null && (!ev.RequireCheckOut || r.CheckIn.CheckOutTime.HasValue))
+            + activeVips.Count(v => v.CheckInTime.HasValue && (!ev.RequireCheckOut || v.CheckOutTime.HasValue));
+
+        await _realtimeNotifier.BroadcastEventAttendanceAsync(
+            ev.Id,
+            new RealtimeAttendancePayload(
+                ev.Id,
+                checkedInCount,
+                completedCount,
+                eligible.Count + activeVips.Count,
+                $"★ VIP: {vipGuest.FullName}",
+                vipGuest.SeatLabel,
+                checkType.ToString(),
+                now),
+            cancellationToken);
+
+        return new CheckInActionResultDto(
+            vipGuest.Id,
+            ev.Id,
+            ev.Title,
+            vipGuest.FullName,
+            "KHÁCH VIP",
+            checkType,
+            MapVipStatusToRegistrationStatus(vipGuest.Status),
+            CheckInMethod.TicketScan,
+            vipGuest.CheckInTime!.Value,
+            vipGuest.CheckOutTime,
+            DistanceMeters: null,
+            VerifiedByName: verifiedByName,
+            TicketTier: TicketTier.Vip,
+            IsExternalVipGuest: true,
+            VipTitleOrOrganization: vipGuest.TitleOrOrganization,
+            SeatLabel: vipGuest.SeatLabel,
+            ReceptionNote: vipGuest.ReceptionNote);
+    }
+
+    private static RegistrationStatus MapVipStatusToRegistrationStatus(VipGuestStatus status) => status switch
+    {
+        VipGuestStatus.Invited => RegistrationStatus.Confirmed,
+        VipGuestStatus.CheckedIn => RegistrationStatus.Attended,
+        VipGuestStatus.CheckedOut => RegistrationStatus.Attended,
+        VipGuestStatus.Cancelled => RegistrationStatus.Cancelled,
+        _ => RegistrationStatus.Confirmed
+    };
 
     private async Task AwardAttendedReputationBonusAsync(
         User student,

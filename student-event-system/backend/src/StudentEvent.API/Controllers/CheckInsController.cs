@@ -20,7 +20,7 @@ public class CheckInsController : ControllerBase
     }
 
     [HttpGet("events/{eventId:guid}/dynamic-qr")]
-    [Authorize(Roles = "EventManager,Admin")]
+    [Authorize]
     public async Task<ActionResult<ApiResponse<DynamicQrResponseDto>>> GetDynamicQr(
         Guid eventId,
         [FromQuery] DynamicQrCheckType checkType = DynamicQrCheckType.CheckIn,
@@ -49,7 +49,7 @@ public class CheckInsController : ControllerBase
     }
 
     [HttpGet("checkins/inspect-ticket")]
-    [Authorize(Roles = "TicketScanner,EventManager,Admin")]
+    [Authorize]
     public async Task<ActionResult<ApiResponse<TicketInspectionDto>>> InspectTicket(
         [FromQuery] Guid eventId,
         [FromQuery] string query,
@@ -65,7 +65,7 @@ public class CheckInsController : ControllerBase
     }
 
     [HttpPost("checkins/confirm-scan")]
-    [Authorize(Roles = "TicketScanner,EventManager,Admin")]
+    [Authorize]
     public async Task<ActionResult<ApiResponse<CheckInActionResultDto>>> ConfirmScan(
         [FromBody] ConfirmScanRequest request,
         CancellationToken cancellationToken)
@@ -80,7 +80,7 @@ public class CheckInsController : ControllerBase
     }
 
     [HttpPost("checkins/scan-ticket")]
-    [Authorize(Roles = "TicketScanner,EventManager,Admin")]
+    [Authorize]
     public async Task<ActionResult<ApiResponse<CheckInActionResultDto>>> ScanTicket(
         [FromBody] ScanTicketRequest request,
         CancellationToken cancellationToken)
@@ -94,7 +94,7 @@ public class CheckInsController : ControllerBase
     }
 
     [HttpGet("events/{eventId:guid}/attendance")]
-    [Authorize(Roles = "TicketScanner,EventManager,Admin")]
+    [Authorize]
     public async Task<ActionResult<ApiResponse<EventAttendanceSummaryDto>>> GetAttendance(
         Guid eventId,
         CancellationToken cancellationToken)
@@ -108,7 +108,7 @@ public class CheckInsController : ControllerBase
     }
 
     [HttpGet("events/{eventId:guid}/suspicious-checkins")]
-    [Authorize(Roles = "EventManager,Admin")]
+    [Authorize]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<SuspiciousCheckInLogDto>>>> GetSuspiciousCheckIns(
         Guid eventId,
         CancellationToken cancellationToken)

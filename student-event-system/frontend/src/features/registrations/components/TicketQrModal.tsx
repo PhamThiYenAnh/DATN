@@ -1,9 +1,11 @@
 import { Link } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
-import { ArrowRight, CalendarPlus, ExternalLink, ScanLine, X } from 'lucide-react';
+import { ArrowRight, CalendarPlus, Crown, ExternalLink, ScanLine, X } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { TicketTier } from '@/features/vip-guests/types';
 import { buildGoogleCalendarUrl, downloadEventIcs } from '@/utils/calendarExport';
+import { cn } from '@/utils/cn';
 import { formatDateTime } from '@/utils/formatDate';
 
 interface TicketQrModalProps {
@@ -15,6 +17,8 @@ interface TicketQrModalProps {
   eventStartTime?: string;
   eventEndTime?: string;
   eventLocation?: string;
+  tier?: TicketTier;
+  seatLabel?: string | null;
 }
 
 export function TicketQrModal({
@@ -26,17 +30,20 @@ export function TicketQrModal({
   eventStartTime,
   eventEndTime,
   eventLocation,
+  tier = 'Standard',
+  seatLabel,
 }: TicketQrModalProps) {
   if (!open) return null;
 
+  const isVip = tier === 'Vip';
   const calendarInfo = eventStartTime
     ? {
         id: ticketCode,
-        title: eventTitle,
-        location: eventLocation,
+        title: isVip ? `[VIP] ${eventTitle}` : eventTitle,
+        location: seatLabel ? `${eventLocation ?? ''} (Ghế ${seatLabel})` : eventLocation,
         startTime: eventStartTime,
         endTime: eventEndTime,
-        description: `Mã vé điện tử UniEvent: ${ticketCode}`,
+        description: `Mã vé điện tử UniEvent: ${ticketCode}${isVip ? ` · Hạng VIP (${seatLabel || 'Khu VIP'})` : ''}`,
       }
     : null;
 
@@ -51,10 +58,22 @@ export function TicketQrModal({
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl dark:border dark:border-[#2B2623] dark:bg-[#1B1917]"
+        className={cn(
+          'w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl dark:bg-[#1B1917]',
+          isVip
+            ? 'border-2 border-amber-400 ring-4 ring-amber-400/20 dark:border-amber-500/70'
+            : 'dark:border dark:border-[#2B2623]'
+        )}
       >
-        <div className="flex items-center justify-between">
-          <Badge tone="success">Vé điện tử hợp lệ</Badge>
+        <div className="flex items-center justify-between gap-2">
+          {isVip ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-amber-500 to-[#F36F21] px-3 py-1 text-xs font-extrabold text-white shadow-sm">
+              <Crown className="h-3.5 w-3.5 fill-amber-200" aria-hidden="true" />
+              ★ VÉ ƯU TIÊN HẠNG VIP
+            </span>
+          ) : (
+            <Badge tone="success">Vé Sinh viên Phổ thông</Badge>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -73,11 +92,27 @@ export function TicketQrModal({
           </p>
         )}
 
-        <div className="mx-auto my-4 inline-flex rounded-2xl border-2 border-[#EFEAE4] bg-white p-4 shadow-inner dark:border-[#2B2623]">
+        {isVip && (
+          <div className="mt-3 rounded-2xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-extrabold text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200">
+            Vị trí ghế: {seatLabel || 'Khu ưu tiên VIP'}
+          </div>
+        )}
+
+        <div
+          className={cn(
+            'mx-auto my-4 inline-flex rounded-2xl border-2 bg-white p-4 shadow-inner',
+            isVip ? 'border-amber-400' : 'border-[#EFEAE4] dark:border-[#2B2623]'
+          )}
+        >
           <QRCodeSVG value={ticketCode} size={210} level="M" includeMargin />
         </div>
 
-        <p className="font-mono text-sm font-bold tracking-wider text-brand-700 dark:text-brand-400">
+        <p
+          className={cn(
+            'font-mono text-sm font-bold tracking-wider',
+            isVip ? 'text-amber-700 dark:text-amber-300' : 'text-brand-700 dark:text-brand-400'
+          )}
+        >
           {ticketCode}
         </p>
 
@@ -86,7 +121,8 @@ export function TicketQrModal({
           <p className="flex items-start gap-2 font-medium text-[#93360C] dark:text-[#FFD0AD]">
             <ScanLine className="mt-0.5 h-4 w-4 shrink-0 text-[#F36F21]" aria-hidden="true" />
             <span>
-              <strong>Cách 1:</strong> Đưa mã QR này cho Người Soát Vé tại cổng vào.
+              <strong>Cách 1:</strong> Đưa mã QR này cho Người Soát Vé tại cổng vào
+              {isVip ? ' (Lối ưu tiên VIP)' : ''}.
             </span>
           </p>
           <Link

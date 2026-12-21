@@ -58,6 +58,7 @@ public class AbsenceAppealService : IAbsenceAppealService
     private readonly IValidator<RejectAppealRequest> _rejectValidator;
     private readonly IRealtimeNotifier _realtimeNotifier;
     private readonly IEventRepository? _eventRepository;
+    private readonly IEventPermissionService? _permissionService;
 
     public AbsenceAppealService(
         IAbsenceAppealRepository appealRepository,
@@ -72,7 +73,8 @@ public class AbsenceAppealService : IAbsenceAppealService
         IValidator<ApproveAppealRequest> approveValidator,
         IValidator<RejectAppealRequest> rejectValidator,
         IRealtimeNotifier? realtimeNotifier = null,
-        IEventRepository? eventRepository = null)
+        IEventRepository? eventRepository = null,
+        IEventPermissionService? permissionService = null)
     {
         _appealRepository = appealRepository;
         _registrationRepository = registrationRepository;
@@ -87,6 +89,7 @@ public class AbsenceAppealService : IAbsenceAppealService
         _rejectValidator = rejectValidator;
         _realtimeNotifier = realtimeNotifier ?? NoOpRealtimeNotifier.Instance;
         _eventRepository = eventRepository;
+        _permissionService = permissionService;
     }
 
     public async Task<AbsenceAppealDto> SubmitAppealAsync(
@@ -191,33 +194,60 @@ public class AbsenceAppealService : IAbsenceAppealService
         CancellationToken cancellationToken = default)
     {
         Guid? restrictManagerId = null;
+        IReadOnlyCollection<Guid>? allowedEventIds = null;
 
         if (actorRole != UserRole.Admin)
         {
-            if (eventId.HasValue && _eventRepository is not null)
+            if (_permissionService is not null)
             {
-                var targetEvent = await _eventRepository.GetByIdAsync(eventId.Value, cancellationToken);
-                if (targetEvent is not null)
+                if (eventId.HasValue)
                 {
-                    await EventOwnershipHelper.EnsureCanManageEventAsync(
-                        targetEvent,
+                    await _permissionService.EnsurePermissionAsync(
+                        eventId.Value,
                         actorUserId,
                         actorRole,
-                        _userRepository,
-                        "Bạn không có quyền xem đơn giải trình của sự kiện thuộc Chủ nhiệm khác.",
+                        EventPermission.ManageRegistrationsAndAppeals,
+                        "Bạn không có quyền xem đơn giải trình của sự kiện này.",
                         "FORBIDDEN_APPEAL",
                         cancellationToken);
                 }
+                else
+                {
+                    allowedEventIds = await _permissionService.GetAuthorizedEventIdsAsync(
+                        actorUserId,
+                        actorRole,
+                        EventPermission.ManageRegistrationsAndAppeals,
+                        cancellationToken);
+                }
             }
+            else
+            {
+                if (eventId.HasValue && _eventRepository is not null)
+                {
+                    var targetEvent = await _eventRepository.GetByIdAsync(eventId.Value, cancellationToken);
+                    if (targetEvent is not null)
+                    {
+                        await EventOwnershipHelper.EnsureCanManageEventAsync(
+                            targetEvent,
+                            actorUserId,
+                            actorRole,
+                            _userRepository,
+                            "Bạn không có quyền xem đơn giải trình của sự kiện thuộc Chủ nhiệm khác.",
+                            "FORBIDDEN_APPEAL",
+                            cancellationToken);
+                    }
+                }
 
-            restrictManagerId = actorUserId;
+                restrictManagerId = actorUserId;
+            }
         }
 
         var items = await _appealRepository.GetFilteredAsync(
             status,
             eventId,
             restrictManagerId,
-            cancellationToken);
+            cancellationToken,
+            allowedEventIds);
 
         return items.Select(MapDto).ToList();
     }
@@ -237,14 +267,28 @@ public class AbsenceAppealService : IAbsenceAppealService
                 var appeal = await _appealRepository.GetByIdForUpdateWithDetailsAsync(appealId, ct)
                     ?? throw new NotFoundException("Không tìm thấy đơn giải trình.", "APPEAL_NOT_FOUND");
 
-                await EventOwnershipHelper.EnsureCanManageEventAsync(
-                    appeal.Registration.Event,
-                    actorUserId,
-                    actorRole,
-                    _userRepository,
-                    "Bạn không có quyền xét duyệt đơn giải trình của sự kiện thuộc Chủ nhiệm khác.",
-                    "FORBIDDEN_APPEAL",
-                    ct);
+                if (_permissionService is not null)
+                {
+                    await _permissionService.EnsurePermissionAsync(
+                        appeal.Registration.Event,
+                        actorUserId,
+                        actorRole,
+                        EventPermission.ManageRegistrationsAndAppeals,
+                        "Bạn không có quyền xét duyệt đơn giải trình của sự kiện này.",
+                        "FORBIDDEN_APPEAL",
+                        ct);
+                }
+                else
+                {
+                    await EventOwnershipHelper.EnsureCanManageEventAsync(
+                        appeal.Registration.Event,
+                        actorUserId,
+                        actorRole,
+                        _userRepository,
+                        "Bạn không có quyền xét duyệt đơn giải trình của sự kiện thuộc Chủ nhiệm khác.",
+                        "FORBIDDEN_APPEAL",
+                        ct);
+                }
 
                 if (appeal.Status != AppealStatus.Pending)
                 {
@@ -358,14 +402,28 @@ public class AbsenceAppealService : IAbsenceAppealService
             var appeal = await _appealRepository.GetByIdForUpdateWithDetailsAsync(appealId, ct)
                 ?? throw new NotFoundException("Không tìm thấy đơn giải trình.", "APPEAL_NOT_FOUND");
 
-            await EventOwnershipHelper.EnsureCanManageEventAsync(
-                appeal.Registration.Event,
-                actorUserId,
-                actorRole,
-                _userRepository,
-                "Bạn không có quyền xét duyệt đơn giải trình của sự kiện thuộc Chủ nhiệm khác.",
-                "FORBIDDEN_APPEAL",
-                ct);
+            if (_permissionService is not null)
+            {
+                await _permissionService.EnsurePermissionAsync(
+                    appeal.Registration.Event,
+                    actorUserId,
+                    actorRole,
+                    EventPermission.ManageRegistrationsAndAppeals,
+                    "Bạn không có quyền xét duyệt đơn giải trình của sự kiện này.",
+                    "FORBIDDEN_APPEAL",
+                    ct);
+            }
+            else
+            {
+                await EventOwnershipHelper.EnsureCanManageEventAsync(
+                    appeal.Registration.Event,
+                    actorUserId,
+                    actorRole,
+                    _userRepository,
+                    "Bạn không có quyền xét duyệt đơn giải trình của sự kiện thuộc Chủ nhiệm khác.",
+                    "FORBIDDEN_APPEAL",
+                    ct);
+            }
 
             if (appeal.Status != AppealStatus.Pending)
             {

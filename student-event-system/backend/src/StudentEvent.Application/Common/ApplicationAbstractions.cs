@@ -44,7 +44,10 @@ public interface IEmailService
 
 public interface IExcelExportService
 {
-    byte[] ExportDrlReport(string sheetName, IReadOnlyList<DTOs.Drl.DrlExportRowDto> rows);
+    byte[] ExportDrlReport(
+        string sheetName,
+        IReadOnlyList<DTOs.Drl.DrlExportRowDto> rows,
+        IReadOnlyList<DTOs.Drl.VipGuestExportRowDto>? vipGuests = null);
 
     byte[] ExportUniversityDrlReport(
         IReadOnlyList<DTOs.Catalog.DrlCategoryDto> categories,

@@ -1,4 +1,4 @@
-import { Link, Outlet } from 'react-router-dom';
+import { Link, Outlet, useLocation } from 'react-router-dom';
 import { LogIn, ShieldCheck, UserCircle2 } from 'lucide-react';
 import { DnuBrandMark } from '@/components/ui/DnuBrandMark';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
@@ -7,6 +7,8 @@ import { getRoleDisplayLabel, getRoleHomePath, useAuthStore } from '@/store/auth
 
 export function PublicLayout() {
   const { user, refreshToken, logout } = useAuthStore();
+  const location = useLocation();
+  const isVipTicketRoute = location.pathname.startsWith('/vip-ticket/');
 
   async function handleLogout() {
     try {
@@ -31,7 +33,9 @@ export function PublicLayout() {
                 DNU <span className="text-[#F36F21]">UniEvent</span>
               </p>
               <p className="text-[10px] font-medium text-[#7A7068] dark:text-[#9C9289]">
-                Đại học Đại Nam · Xác thực Chứng nhận
+                {isVipTicketRoute
+                  ? 'Đại học Đại Nam · Thiệp mời Đại biểu VIP'
+                  : 'Đại học Đại Nam · Xác thực Chứng nhận'}
               </p>
             </div>
           </Link>

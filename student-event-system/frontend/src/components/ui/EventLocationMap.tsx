@@ -189,7 +189,7 @@ export function EventLocationMap({
         <div className="flex flex-wrap items-center gap-2 text-[#5C534D] dark:text-[#C7BEB6]">
           <span className="inline-flex items-center gap-1 font-semibold text-[#181512] dark:text-[#FAF6F3]">
             <MapPin className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400" />
-            {editable ? 'Click lên bản đồ hoặc kéo ghim để chọn vị trí' : locationName}
+            {editable ? 'Nhấn lên bản đồ hoặc kéo ghim để chọn vị trí' : locationName}
           </span>
           <span className="rounded-md bg-brand-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-brand-700 dark:bg-brand-500/20 dark:text-brand-300">
             Bán kính: {safeRadius}m

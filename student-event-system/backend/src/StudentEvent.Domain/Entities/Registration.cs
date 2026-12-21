@@ -11,6 +11,8 @@ public class Registration : BaseEntity
     public User Student { get; set; } = null!;
 
     public RegistrationStatus Status { get; set; } = RegistrationStatus.Confirmed;
+    public TicketTier Tier { get; set; } = TicketTier.Standard;
+    public string? SeatLabel { get; set; }
     public string? TicketCode { get; set; }
     public DateTimeOffset RegisteredAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? CancelledAt { get; set; }

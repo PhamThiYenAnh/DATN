@@ -22,9 +22,9 @@ if (app.Environment.IsDevelopment())
     {
         c.SwaggerEndpoint("/swagger/v1/swagger.json", "Student Event API v1");
     });
-
-    await app.InitializeDatabaseInDevelopmentAsync();
 }
+
+await app.InitializeDatabaseAsync();
 
 app.UseStaticFiles();
 app.UseCors(ServiceCollectionExtensions.CorsPolicyName);

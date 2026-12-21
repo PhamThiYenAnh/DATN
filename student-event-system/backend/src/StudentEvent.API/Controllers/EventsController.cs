@@ -84,7 +84,7 @@ public class EventsController : ControllerBase
     }
 
     [HttpGet("scanner-assigned")]
-    [Authorize(Roles = "TicketScanner,EventManager,Admin")]
+    [Authorize]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<EventSummaryDto>>>> GetScannerAssignedEvents(
         CancellationToken cancellationToken)
     {
@@ -105,7 +105,7 @@ public class EventsController : ControllerBase
     }
 
     [HttpGet("assignable-scanners")]
-    [Authorize(Roles = "EventManager,Admin")]
+    [Authorize]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<AssignableStaffDto>>>> GetAssignableScanners(
         CancellationToken cancellationToken)
     {
@@ -148,7 +148,7 @@ public class EventsController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
-    [Authorize(Roles = "EventManager,Admin")]
+    [Authorize]
     public async Task<ActionResult<ApiResponse<EventDetailDto>>> UpdateEvent(
         Guid id,
         [FromBody] UpdateEventRequest request,
@@ -181,7 +181,7 @@ public class EventsController : ControllerBase
     }
 
     [HttpPut("{id:guid}/scanners")]
-    [Authorize(Roles = "EventManager,Admin")]
+    [Authorize]
     public async Task<ActionResult<ApiResponse<EventDetailDto>>> AssignScanners(
         Guid id,
         [FromBody] AssignEventScannersRequest request,
@@ -198,7 +198,7 @@ public class EventsController : ControllerBase
     }
 
     [HttpPost("{id:guid}/submit")]
-    [Authorize(Roles = "EventManager,Admin")]
+    [Authorize]
     public async Task<ActionResult<ApiResponse<EventDetailDto>>> SubmitEvent(
         Guid id,
         CancellationToken cancellationToken)
@@ -213,7 +213,7 @@ public class EventsController : ControllerBase
     }
 
     [HttpPost("{id:guid}/cancel")]
-    [Authorize(Roles = "EventManager,Admin")]
+    [Authorize]
     public async Task<ActionResult<ApiResponse<EventDetailDto>>> CancelEvent(
         Guid id,
         [FromBody] CancelEventRequest request,

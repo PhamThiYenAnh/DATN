@@ -33,17 +33,23 @@ public class DrlService : IDrlService
     private readonly IEventRepository _eventRepository;
     private readonly IUserRepository _userRepository;
     private readonly IExcelExportService _excelExportService;
+    private readonly IEventPermissionService? _permissionService;
+    private readonly IEventVipGuestRepository? _vipGuestRepository;
 
     public DrlService(
         IDrlQueryRepository drlRepository,
         IEventRepository eventRepository,
         IUserRepository userRepository,
-        IExcelExportService excelExportService)
+        IExcelExportService excelExportService,
+        IEventPermissionService? permissionService = null,
+        IEventVipGuestRepository? vipGuestRepository = null)
     {
         _drlRepository = drlRepository;
         _eventRepository = eventRepository;
         _userRepository = userRepository;
         _excelExportService = excelExportService;
+        _permissionService = permissionService;
+        _vipGuestRepository = vipGuestRepository;
     }
 
     public async Task<DrlSummaryDto> GetMySummaryAsync(
@@ -123,18 +129,56 @@ public class DrlService : IDrlService
         var ev = await _eventRepository.GetByIdAsync(eventId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
 
-        await EventOwnershipHelper.EnsureCanManageEventAsync(
-            ev,
-            actorUserId,
-            actorRole,
-            _userRepository,
-            "Bạn không có quyền xuất bảng điểm rèn luyện cho sự kiện thuộc Chủ nhiệm khác.",
-            "FORBIDDEN_EVENT",
-            cancellationToken);
+        if (_permissionService is not null)
+        {
+            await _permissionService.EnsurePermissionAsync(
+                ev,
+                actorUserId,
+                actorRole,
+                EventPermission.ManageRegistrationsAndAppeals,
+                "Bạn không có quyền xuất bảng điểm rèn luyện cho sự kiện này.",
+                "FORBIDDEN_EVENT",
+                cancellationToken);
+        }
+        else
+        {
+            await EventOwnershipHelper.EnsureCanManageEventAsync(
+                ev,
+                actorUserId,
+                actorRole,
+                _userRepository,
+                "Bạn không có quyền xuất bảng điểm rèn luyện cho sự kiện thuộc Chủ nhiệm khác.",
+                "FORBIDDEN_EVENT",
+                cancellationToken);
+        }
 
         var attended = await _drlRepository.GetAttendedForExportAsync(eventId, null, null, cancellationToken);
         var rows = MapExportRows(attended);
-        var bytes = _excelExportService.ExportDrlReport("BangDiemRenLuyen", rows);
+
+        IReadOnlyList<VipGuestExportRowDto> vipRows = Array.Empty<VipGuestExportRowDto>();
+        if (_vipGuestRepository is not null)
+        {
+            var vipGuests = await _vipGuestRepository.GetByEventIdAsync(eventId, cancellationToken);
+            vipRows = vipGuests.Select(v => new VipGuestExportRowDto(
+                v.TicketCode,
+                v.FullName,
+                v.TitleOrOrganization,
+                v.SeatLabel,
+                v.Status switch
+                {
+                    VipGuestStatus.Invited => "Đã mời",
+                    VipGuestStatus.CheckedIn => "Đã Check-in",
+                    VipGuestStatus.CheckedOut => "Đã Check-out",
+                    VipGuestStatus.Cancelled => "Đã hủy",
+                    _ => v.Status.ToString()
+                },
+                v.CheckInTime,
+                v.CheckOutTime,
+                v.VerifiedByUser?.FullName,
+                v.ReceptionNote)).ToList();
+        }
+
+        var bytes = _excelExportService.ExportDrlReport("BangDiemRenLuyen", rows, vipRows);
         var safeTitle = new string(ev.Title.Where(ch => ch <= 127 && (char.IsLetterOrDigit(ch) || ch == '-' || ch == '_')).Take(32).ToArray());
         if (string.IsNullOrWhiteSpace(safeTitle))
         {
@@ -226,5 +270,7 @@ public class DrlService : IDrlService
                 : string.Empty,
             r.Event?.DrlPoints ?? 0,
             r.CheckIn?.CheckInTime,
-            r.CheckIn?.CheckOutTime)).ToList();
+            r.CheckIn?.CheckOutTime,
+            r.Tier,
+            r.SeatLabel)).ToList();
 }

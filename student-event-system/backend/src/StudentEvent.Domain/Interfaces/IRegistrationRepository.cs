@@ -49,4 +49,12 @@ public interface IRegistrationRepository : IRepository<Registration>
     Task<int> CountAttendedByEventIdAsync(
         Guid eventId,
         CancellationToken cancellationToken = default);
+
+    Task<int> CountActiveVipByEventIdAsync(
+        Guid eventId,
+        CancellationToken cancellationToken = default);
+
+    Task<Dictionary<Guid, int>> CountActiveVipByEventIdsAsync(
+        IReadOnlyCollection<Guid> eventIds,
+        CancellationToken cancellationToken = default);
 }

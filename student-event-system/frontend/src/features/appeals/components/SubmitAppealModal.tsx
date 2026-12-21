@@ -135,14 +135,14 @@ export function SubmitAppealModal({
         </div>
 
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-          Mỗi lượt bị đánh dấu <strong>No-Show</strong> chỉ được gửi <strong>01 đơn giải trình</strong> trong vòng{' '}
+          Mỗi lượt bị đánh dấu <strong>Vắng mặt</strong> chỉ được gửi <strong>01 đơn giải trình</strong> trong vòng{' '}
           <strong>72 giờ</strong>. Nếu được chấp thuận, điểm uy tín bị trừ sẽ được hoàn lại đầy đủ và trạng thái chuyển sang{' '}
-          <strong>Vắng có phép (Excused)</strong>.
+          <strong>Vắng có phép</strong>.
         </div>
 
         <div>
           <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">
-            Lý do vắng mặt / thiếu Check-out (tối thiểu 15 ký tự) *
+            Lý do vắng mặt / thiếu điểm danh ra (tối thiểu 15 ký tự) *
           </label>
           <textarea
             rows={4}
@@ -170,7 +170,7 @@ export function SubmitAppealModal({
                 ? 'Đang tải tệp minh chứng lên...'
                 : evidenceUrl
                   ? 'Nhấn để thay đổi tệp minh chứng'
-                  : 'Nhấn để chọn ảnh chụp giấy xác nhận hoặc file PDF'}
+                  : 'Nhấn để chọn ảnh chụp giấy xác nhận hoặc tệp PDF'}
             </span>
             <span className="text-[11px] text-[#8A8078] dark:text-[#8E847C]">Hỗ trợ: .jpg, .jpeg, .png, .webp, .pdf (≤ 5MB)</span>
             <input

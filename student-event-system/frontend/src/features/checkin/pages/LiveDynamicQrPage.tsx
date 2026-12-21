@@ -218,7 +218,7 @@ export function LiveDynamicQrPage() {
       toast.success('Đã sao chép chuỗi mã QR động (hiệu lực 30 giây).');
       window.setTimeout(() => setCopiedToken(false), 2000);
     } catch {
-      toast.error('Không thể sao chép vào clipboard.');
+      toast.error('Không thể sao chép vào bộ nhớ tạm.');
     }
   }
 
@@ -265,11 +265,11 @@ export function LiveDynamicQrPage() {
                 )}
               >
                 <Monitor className="h-3.5 w-3.5" />
-                {checkType === 'CheckIn' ? 'MÀN CHIẾU CHECK-IN ĐẦU GIỜ' : 'MÀN CHIẾU CHECK-OUT CUỐI GIỜ'}
+                {checkType === 'CheckIn' ? 'MÀN CHIẾU ĐIỂM DANH VÀO' : 'MÀN CHIẾU ĐIỂM DANH RA'}
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F36F21]/20 px-3 py-1 text-xs font-semibold text-[#FFD0AD] ring-1 ring-[#F36F21]/40">
                 <Radio className="h-3.5 w-3.5 animate-pulse text-emerald-400" />
-                SignalR Realtime LIVE
+                Trực tuyến theo thời gian thực
               </span>
             </div>
             <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-4xl">
@@ -288,7 +288,7 @@ export function LiveDynamicQrPage() {
                     checkType === 'CheckIn' ? 'bg-[#F36F21] text-white' : 'text-stone-300 hover:text-white'
                   )}
                 >
-                  Check-in
+                  Điểm danh vào
                 </button>
                 <button
                   type="button"
@@ -298,7 +298,7 @@ export function LiveDynamicQrPage() {
                     checkType === 'CheckOut' ? 'bg-amber-500 text-white' : 'text-[#B5AAA0] hover:text-white'
                   )}
                 >
-                  Check-out
+                  Điểm danh ra
                 </button>
               </div>
             )}
@@ -308,7 +308,7 @@ export function LiveDynamicQrPage() {
               className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-xs font-semibold text-white backdrop-blur hover:bg-white/20"
             >
               <Minimize2 className="h-4 w-4" />
-              Thoát Kiosk (ESC)
+              Thoát toàn màn hình (ESC)
             </button>
           </div>
         </div>
@@ -327,7 +327,7 @@ export function LiveDynamicQrPage() {
                 {welcomeBanner.studentFullName}
                 {welcomeBanner.studentCode ? ` — ${welcomeBanner.studentCode}` : ''}
               </span>{' '}
-              vừa {welcomeBanner.checkType === 'CheckOut' ? 'Check-out' : 'Check-in'} thành công!
+              vừa {welcomeBanner.checkType === 'CheckOut' ? 'điểm danh ra' : 'điểm danh vào'} thành công!
             </p>
           </div>
         )}
@@ -341,7 +341,7 @@ export function LiveDynamicQrPage() {
             </div>
             <p className="mt-4 flex items-center gap-2 text-sm text-[#FFD0AD]">
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
-              Mở <strong>DNU UniEvent → Điểm danh</strong> trên điện thoại và quét mã QR động này
+              Mở <strong>DNU UniEvent → Quét QR Hội trường</strong> trên điện thoại và quét mã QR động này
             </p>
           </div>
 
@@ -355,7 +355,7 @@ export function LiveDynamicQrPage() {
               />
               <div className="space-y-1.5 text-center sm:text-left">
                 <p className="text-xs font-semibold uppercase tracking-widest text-[#FFB07A]">
-                  Bảo mật HMAC-SHA256 Động
+                  Mã hóa động chống gian lận
                 </p>
                 <p className="text-xl font-bold text-white">
                   Mã QR tự xoay vòng mỗi {qrData.windowSeconds} giây
@@ -375,7 +375,7 @@ export function LiveDynamicQrPage() {
               </div>
               <div className="rounded-2xl border border-emerald-400/30 bg-emerald-500/15 p-5 text-center backdrop-blur">
                 <p className="flex items-center justify-center gap-1 text-xs font-medium text-emerald-200">
-                  <Users className="h-3.5 w-3.5" /> Đã Check-in
+                  <Users className="h-3.5 w-3.5" /> Đã điểm danh vào
                 </p>
                 <p className="mt-2 text-4xl font-extrabold tabular-nums text-emerald-300">
                   {qrData.checkedInCount}
@@ -408,7 +408,7 @@ export function LiveDynamicQrPage() {
 
         {/* Footer */}
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between text-xs text-[#8A8078] dark:text-[#8E847C]">
-          <span>UniEvent Auditorium Kiosk · Tự động đồng bộ thời gian thực</span>
+          <span>Chế độ trình chiếu hội trường DNU UniEvent · Tự động đồng bộ thời gian thực</span>
           <button
             type="button"
             onClick={() => void handleCopyQrToken()}
@@ -429,12 +429,12 @@ export function LiveDynamicQrPage() {
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={checkType === 'CheckIn' ? 'success' : 'warning'}>
-              Chế độ: {checkType === 'CheckIn' ? 'CHECK-IN ĐẦU GIỜ' : 'CHECK-OUT CUỐI GIỜ'}
+              Chế độ: {checkType === 'CheckIn' ? 'ĐIỂM DANH VÀO' : 'ĐIỂM DANH RA'}
             </Badge>
             <Badge tone="brand">
               <span className="inline-flex items-center gap-1">
                 <Radio className="h-3 w-3 animate-pulse" />
-                Realtime LIVE
+                Trực tuyến
               </span>
             </Badge>
           </div>
@@ -447,7 +447,7 @@ export function LiveDynamicQrPage() {
             size="sm"
             onClick={() => setCheckType('CheckIn')}
           >
-            QR Check-in
+            QR Điểm danh vào
           </Button>
           {qrData.requireCheckOut && (
             <Button
@@ -455,7 +455,7 @@ export function LiveDynamicQrPage() {
               size="sm"
               onClick={() => setCheckType('CheckOut')}
             >
-              QR Check-out
+              QR Điểm danh ra
             </Button>
           )}
           <Button variant="outline" size="sm" onClick={() => void fetchQr()}>
@@ -464,11 +464,11 @@ export function LiveDynamicQrPage() {
           </Button>
           <Button variant="outline" size="sm" onClick={() => void handleCopyQrToken()}>
             {copiedToken ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
-            {copiedToken ? 'Đã copy' : 'Copy mã QR'}
+            {copiedToken ? 'Đã sao chép' : 'Sao chép mã QR'}
           </Button>
           <Button variant="secondary" size="sm" onClick={toggleKioskProjection}>
             <Maximize2 className="h-4 w-4" />
-            Màn chiếu Hội trường (Kiosk)
+            Trình chiếu toàn màn hình
           </Button>
         </div>
       </div>
@@ -486,7 +486,7 @@ export function LiveDynamicQrPage() {
               {welcomeBanner.studentFullName}
               {welcomeBanner.studentCode ? ` - ${welcomeBanner.studentCode}` : ''}
             </span>{' '}
-            vừa {welcomeBanner.checkType === 'CheckOut' ? 'Check-out' : 'Check-in'} thành công!
+            vừa {welcomeBanner.checkType === 'CheckOut' ? 'điểm danh ra' : 'điểm danh vào'} thành công!
           </p>
         </div>
       )}
@@ -499,7 +499,7 @@ export function LiveDynamicQrPage() {
               <QRCodeSVG value={qrData.qrToken} size={280} level="M" includeMargin />
             </div>
             <p className="mt-3 text-center text-xs text-[#7A7068] dark:text-[#9C9289]">
-              Nhấn <strong>Màn chiếu Hội trường (Kiosk)</strong> để trình chiếu toàn màn hình sắc nét trên máy chiếu.
+              Nhấn <strong>Trình chiếu toàn màn hình</strong> để hiển thị sắc nét trên màn chiếu hội trường.
             </p>
           </div>
 
@@ -516,10 +516,10 @@ export function LiveDynamicQrPage() {
                   Mã QR Động {qrData.windowSeconds} Giây
                 </p>
                 <p className="text-sm font-semibold text-[#181512] dark:text-white">
-                  Tự động tạo token mới sau {secondsLeft} giây
+                  Tự động tạo mã mới sau {secondsLeft} giây
                 </p>
                 <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">
-                  Sinh viên mở mục Điểm danh trên điện thoại hoặc dán mã QR khi thử nghiệm trên máy tính.
+                  Sinh viên mở mục Quét QR Hội trường trên điện thoại hoặc dán mã QR khi thử nghiệm trên máy tính.
                 </p>
               </div>
             </div>
@@ -533,7 +533,7 @@ export function LiveDynamicQrPage() {
               </div>
               <div className="rounded-xl bg-emerald-50 p-3.5 text-center dark:bg-emerald-950/50">
                 <p className="flex items-center justify-center gap-1 text-xs text-emerald-700 dark:text-emerald-300">
-                  <Users className="h-3.5 w-3.5" /> Check-in
+                  <Users className="h-3.5 w-3.5" /> Đã điểm danh vào
                 </p>
                 <p className="mt-1 text-2xl font-extrabold tabular-nums text-emerald-700 dark:text-emerald-300">
                   {qrData.checkedInCount}
@@ -549,7 +549,7 @@ export function LiveDynamicQrPage() {
 
             <div className="w-full space-y-1.5">
               <div className="flex items-center justify-between text-xs font-medium text-[#5C534D] dark:text-[#9C9289]">
-                <span>Tỷ lệ đã Check-in</span>
+                <span>Tỷ lệ đã điểm danh</span>
                 <span className="font-bold text-emerald-600 dark:text-emerald-400">{attendancePct}%</span>
               </div>
               <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#F3EFEA] dark:bg-[#211E1B]">

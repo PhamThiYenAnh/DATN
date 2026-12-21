@@ -9,12 +9,21 @@ namespace StudentEvent.Infrastructure.Services;
 
 public class ClosedXmlExcelExportService : IExcelExportService
 {
-    public byte[] ExportDrlReport(string sheetName, IReadOnlyList<DrlExportRowDto> rows)
+    public byte[] ExportDrlReport(
+        string sheetName,
+        IReadOnlyList<DrlExportRowDto> rows,
+        IReadOnlyList<VipGuestExportRowDto>? vipGuests = null)
     {
         using var workbook = new XLWorkbook();
         var safeSheet = sheetName.Length > 31 ? sheetName[..31] : sheetName;
         var ws = workbook.Worksheets.Add(safeSheet);
         PopulateEventDetailSheet(ws, rows);
+
+        if (vipGuests is not null)
+        {
+            var vipWs = workbook.Worksheets.Add("Đại biểu & Khách VIP");
+            PopulateVipGuestSheet(vipWs, vipGuests);
+        }
 
         using var ms = new MemoryStream();
         workbook.SaveAs(ms);
@@ -207,6 +216,8 @@ public class ClosedXmlExcelExportService : IExcelExportService
             "Tên sự kiện",
             "Tiêu chí ĐRL",
             "Điểm cộng",
+            "Hạng vé",
+            "Số ghế",
             "Giờ Check-in (UTC+7)",
             "Giờ Check-out (UTC+7)"
         };
@@ -228,15 +239,62 @@ public class ClosedXmlExcelExportService : IExcelExportService
             ws.Cell(rowNum, 5).Value = r.EventTitle;
             ws.Cell(rowNum, 6).Value = r.DrlCategoryName;
             ws.Cell(rowNum, 7).Value = r.DrlPoints;
-            ws.Cell(rowNum, 8).Value = r.CheckInTime.HasValue
+            ws.Cell(rowNum, 8).Value = r.TicketTier == Domain.Enums.TicketTier.Vip ? "VIP" : "Phổ thông";
+            ws.Cell(rowNum, 9).Value = string.IsNullOrWhiteSpace(r.SeatLabel) ? "" : r.SeatLabel;
+            ws.Cell(rowNum, 10).Value = r.CheckInTime.HasValue
                 ? r.CheckInTime.Value.ToOffset(vnOffset).ToString("dd/MM/yyyy HH:mm:ss")
                 : "";
-            ws.Cell(rowNum, 9).Value = r.CheckOutTime.HasValue
+            ws.Cell(rowNum, 11).Value = r.CheckOutTime.HasValue
                 ? r.CheckOutTime.Value.ToOffset(vnOffset).ToString("dd/MM/yyyy HH:mm:ss")
                 : "";
         }
 
         ApplyTableBordersAndAutoFit(ws, rows.Count, headers.Length);
+    }
+
+    private static void PopulateVipGuestSheet(IXLWorksheet ws, IReadOnlyList<VipGuestExportRowDto> vipGuests)
+    {
+        var headers = new[]
+        {
+            "STT",
+            "Mã vé VIP",
+            "Họ và tên Đại biểu",
+            "Chức danh / Đơn vị",
+            "Số ghế",
+            "Trạng thái",
+            "Giờ Check-in (UTC+7)",
+            "Giờ Check-out (UTC+7)",
+            "Người đón tiếp",
+            "Ghi chú Lễ tân"
+        };
+
+        for (var col = 0; col < headers.Length; col++)
+        {
+            StyleHeaderCell(ws.Cell(1, col + 1), headers[col]);
+        }
+
+        var vnOffset = TimeSpan.FromHours(7);
+        for (var i = 0; i < vipGuests.Count; i++)
+        {
+            var v = vipGuests[i];
+            var rowNum = i + 2;
+            ws.Cell(rowNum, 1).Value = i + 1;
+            ws.Cell(rowNum, 2).Value = v.TicketCode;
+            ws.Cell(rowNum, 3).Value = v.FullName;
+            ws.Cell(rowNum, 4).Value = v.TitleOrOrganization;
+            ws.Cell(rowNum, 5).Value = v.SeatLabel;
+            ws.Cell(rowNum, 6).Value = v.StatusLabel;
+            ws.Cell(rowNum, 7).Value = v.CheckInTime.HasValue
+                ? v.CheckInTime.Value.ToOffset(vnOffset).ToString("dd/MM/yyyy HH:mm:ss")
+                : "";
+            ws.Cell(rowNum, 8).Value = v.CheckOutTime.HasValue
+                ? v.CheckOutTime.Value.ToOffset(vnOffset).ToString("dd/MM/yyyy HH:mm:ss")
+                : "";
+            ws.Cell(rowNum, 9).Value = v.VerifiedByName ?? "";
+            ws.Cell(rowNum, 10).Value = v.ReceptionNote ?? "";
+        }
+
+        ApplyTableBordersAndAutoFit(ws, vipGuests.Count, headers.Length);
     }
 
     private static void StyleHeaderCell(IXLCell cell, string title)

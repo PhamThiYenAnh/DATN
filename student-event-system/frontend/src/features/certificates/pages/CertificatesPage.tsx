@@ -53,7 +53,7 @@ export function CertificatesPage() {
     setDownloadingId(cert.id);
     try {
       await certificatesApi.downloadPdf(cert.id, `Certificate_${cert.verificationCode}.pdf`);
-      toast.success('Đã tải file PDF chứng nhận.');
+      toast.success('Đã tải tệp PDF chứng nhận.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Không thể tải PDF.');
     } finally {

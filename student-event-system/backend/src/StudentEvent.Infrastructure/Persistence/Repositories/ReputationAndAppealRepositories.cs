@@ -87,7 +87,8 @@ public class AbsenceAppealRepository : Repository<AbsenceAppeal>, IAbsenceAppeal
         AppealStatus? status,
         Guid? eventId,
         Guid? restrictToManagerUserId = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyCollection<Guid>? allowedEventIds = null)
     {
         var query = DbSet
             .AsNoTracking()
@@ -109,7 +110,16 @@ public class AbsenceAppealRepository : Repository<AbsenceAppeal>, IAbsenceAppeal
             query = query.Where(a => a.Registration.EventId == eventId.Value);
         }
 
-        if (restrictToManagerUserId.HasValue)
+        if (allowedEventIds is not null)
+        {
+            if (allowedEventIds.Count == 0)
+            {
+                return Array.Empty<AbsenceAppeal>();
+            }
+
+            query = query.Where(a => allowedEventIds.Contains(a.Registration.EventId));
+        }
+        else if (restrictToManagerUserId.HasValue)
         {
             var managerId = restrictToManagerUserId.Value;
             query = query.Where(a => a.Registration.Event.ManagerUserId == managerId);

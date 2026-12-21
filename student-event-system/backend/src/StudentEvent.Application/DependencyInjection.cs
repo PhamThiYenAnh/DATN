@@ -18,6 +18,8 @@ public static class DependencyInjection
         services.AddScoped<IAdminUserService, AdminUserService>();
         services.AddScoped<IWaitlistPromotionService, WaitlistPromotionService>();
         services.AddScoped<IEventService, EventService>();
+        services.AddScoped<IEventPermissionService, EventPermissionService>();
+        services.AddScoped<IVipGuestService, VipGuestService>();
         services.AddScoped<IEventRecommendationService, EventRecommendationService>();
         services.AddScoped<IRegistrationService, RegistrationService>();
         services.AddScoped<ICheckInService, CheckInService>();

@@ -42,7 +42,12 @@ public record TicketInspectionDto(
     TicketVerificationVerdict Verdict,
     string VerdictMessage,
     bool CanConfirmCheckIn,
-    bool CanConfirmCheckOut);
+    bool CanConfirmCheckOut,
+    TicketTier TicketTier = TicketTier.Standard,
+    bool IsExternalVipGuest = false,
+    string? VipTitleOrOrganization = null,
+    string? SeatLabel = null,
+    string? ReceptionNote = null);
 
 public record ConfirmScanRequest(
     Guid EventId,
@@ -86,7 +91,12 @@ public record CheckInActionResultDto(
     DateTimeOffset CheckInTime,
     DateTimeOffset? CheckOutTime,
     double? DistanceMeters,
-    string? VerifiedByName = null);
+    string? VerifiedByName = null,
+    TicketTier TicketTier = TicketTier.Standard,
+    bool IsExternalVipGuest = false,
+    string? VipTitleOrOrganization = null,
+    string? SeatLabel = null,
+    string? ReceptionNote = null);
 
 public record AttendanceItemDto(
     Guid RegistrationId,
@@ -100,7 +110,12 @@ public record AttendanceItemDto(
     DateTimeOffset? CheckInTime,
     DateTimeOffset? CheckOutTime,
     CheckInMethod? CheckInMethod,
-    string? VerifiedByName = null);
+    string? VerifiedByName = null,
+    TicketTier TicketTier = TicketTier.Standard,
+    bool IsExternalVipGuest = false,
+    string? VipTitleOrOrganization = null,
+    string? SeatLabel = null,
+    string? ReceptionNote = null);
 
 public record EventAttendanceSummaryDto(
     Guid EventId,

@@ -21,6 +21,8 @@ import { ScannerAssignedEventsPage } from '@/features/checkin/pages/ScannerAssig
 import { DrlSummaryPage } from '@/features/drl/pages/DrlSummaryPage';
 import { CertificatesPage } from '@/features/certificates/pages/CertificatesPage';
 import { PublicCertificateVerifyPage } from '@/features/certificates/pages/PublicCertificateVerifyPage';
+import { PublicVipTicketPage } from '@/features/vip-guests/pages/PublicVipTicketPage';
+import { ScopedEventsPage } from '@/features/event-permissions/pages/ScopedEventsPage';
 import { AdminDashboardPage } from '@/features/admin-dashboard/pages/AdminDashboardPage';
 import { AdminMasterDataPage } from '@/features/admin-management/pages/AdminMasterDataPage';
 import { AdminUsersPage } from '@/features/admin-management/pages/AdminUsersPage';
@@ -82,9 +84,20 @@ export function AppRoutes() {
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       </Route>
 
-      {/* Public PDF Certificate Verification (No Login Required) */}
+      {/* Public PDF Certificate Verification & VIP Digital Invitation Pass (No Login Required) */}
       <Route element={<PublicLayout />}>
         <Route path="/verify/:code" element={<PublicCertificateVerifyPage />} />
+        <Route path="/vip-ticket/:code" element={<PublicVipTicketPage />} />
+      </Route>
+
+      {/* Shared Per-Event Scoped Workspace (Accessible to ANY authenticated user granted per-event permissions) */}
+      <Route element={<RoleGuard allowedRoles={ALL_ROLES} />}>
+        <Route path="/scoped-events" element={<DnuPortalShell />}>
+          <Route index element={<ScopedEventsPage />} />
+          <Route path=":eventId/manage" element={<EventRegistrationsPage />} />
+          <Route path=":eventId/live-qr" element={<LiveDynamicQrPage />} />
+          <Route path="scan-ticket" element={<TicketScannerDeskPage />} />
+        </Route>
       </Route>
 
       {/* Shared Authenticated Event & Faculty Discovery */}

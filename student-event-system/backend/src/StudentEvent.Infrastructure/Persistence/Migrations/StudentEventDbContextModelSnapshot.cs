@@ -289,6 +289,11 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                     b.Property<double?>("Longitude")
                         .HasColumnType("double precision");
 
+                    b.Property<int>("ManagerPermissions")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(63);
+
                     b.Property<Guid>("ManagerUserId")
                         .HasColumnType("uuid");
 
@@ -341,6 +346,11 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("VipCapacity")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<uint>("xmin")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()
@@ -377,6 +387,8 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_events_drl_points", "\"DrlPoints\" >= 0");
 
                             t.HasCheckConstraint("CK_events_time_range", "\"EndTime\" > \"StartTime\" AND \"RegistrationDeadline\" <= \"StartTime\"");
+
+                            t.HasCheckConstraint("CK_events_vip_capacity", "\"VipCapacity\" >= 0");
                         });
                 });
 
@@ -451,6 +463,133 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("UX_event_scanner_assignments_event_scanner");
 
                     b.ToTable("event_scanner_assignments", (string)null);
+                });
+
+            modelBuilder.Entity("StudentEvent.Domain.Entities.EventStaffAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AssignedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Permissions")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<string>("RoleLabel")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssignedByUserId");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("IX_event_staff_assignments_user_id");
+
+                    b.HasIndex("EventId", "UserId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_event_staff_assignments_event_user");
+
+                    b.ToTable("event_staff_assignments", (string)null);
+                });
+
+            modelBuilder.Entity("StudentEvent.Domain.Entities.EventVipGuest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("CheckInTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("CheckOutTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("PhoneNumber")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("ReceptionNote")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("SeatLabel")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("Invited");
+
+                    b.Property<string>("TicketCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("TitleOrOrganization")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("VerifiedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("TicketCode")
+                        .IsUnique()
+                        .HasDatabaseName("UX_event_vip_guests_ticket_code");
+
+                    b.HasIndex("VerifiedByUserId");
+
+                    b.HasIndex("EventId", "Status")
+                        .HasDatabaseName("IX_event_vip_guests_event_status");
+
+                    b.ToTable("event_vip_guests", (string)null);
                 });
 
             modelBuilder.Entity("StudentEvent.Domain.Entities.Faculty", b =>
@@ -676,6 +815,10 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("RegisteredAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("SeatLabel")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -687,6 +830,13 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                     b.Property<string>("TicketCode")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Tier")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Standard");
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -1111,6 +1261,59 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                     b.Navigation("ScannerUser");
                 });
 
+            modelBuilder.Entity("StudentEvent.Domain.Entities.EventStaffAssignment", b =>
+                {
+                    b.HasOne("StudentEvent.Domain.Entities.User", "AssignedByUser")
+                        .WithMany()
+                        .HasForeignKey("AssignedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StudentEvent.Domain.Entities.Event", "Event")
+                        .WithMany("StaffAssignments")
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("StudentEvent.Domain.Entities.User", "User")
+                        .WithMany("EventStaffAssignments")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AssignedByUser");
+
+                    b.Navigation("Event");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("StudentEvent.Domain.Entities.EventVipGuest", b =>
+                {
+                    b.HasOne("StudentEvent.Domain.Entities.User", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StudentEvent.Domain.Entities.Event", "Event")
+                        .WithMany("VipGuests")
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("StudentEvent.Domain.Entities.User", "VerifiedByUser")
+                        .WithMany()
+                        .HasForeignKey("VerifiedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("Event");
+
+                    b.Navigation("VerifiedByUser");
+                });
+
             modelBuilder.Entity("StudentEvent.Domain.Entities.FacultyFollower", b =>
                 {
                     b.HasOne("StudentEvent.Domain.Entities.Faculty", "Faculty")
@@ -1248,6 +1451,10 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                     b.Navigation("Registrations");
 
                     b.Navigation("ScannerAssignments");
+
+                    b.Navigation("StaffAssignments");
+
+                    b.Navigation("VipGuests");
                 });
 
             modelBuilder.Entity("StudentEvent.Domain.Entities.Faculty", b =>
@@ -1278,6 +1485,8 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("StudentEvent.Domain.Entities.User", b =>
                 {
                     b.Navigation("CreatedEvents");
+
+                    b.Navigation("EventStaffAssignments");
 
                     b.Navigation("ManagedEvents");
 

@@ -188,4 +188,35 @@ public class RegistrationRepository : Repository<Registration>, IRegistrationRep
             .CountAsync(
                 r => r.EventId == eventId && r.Status == RegistrationStatus.Attended,
                 cancellationToken);
+
+    public async Task<int> CountActiveVipByEventIdAsync(
+        Guid eventId,
+        CancellationToken cancellationToken = default) =>
+        await DbSet
+            .AsNoTracking()
+            .CountAsync(
+                r => r.EventId == eventId &&
+                     r.Tier == TicketTier.Vip &&
+                     (r.Status == RegistrationStatus.Confirmed || r.Status == RegistrationStatus.Attended),
+                cancellationToken);
+
+    public async Task<Dictionary<Guid, int>> CountActiveVipByEventIdsAsync(
+        IReadOnlyCollection<Guid> eventIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (eventIds.Count == 0)
+        {
+            return new Dictionary<Guid, int>();
+        }
+
+        return await DbSet
+            .AsNoTracking()
+            .Where(r =>
+                eventIds.Contains(r.EventId) &&
+                r.Tier == TicketTier.Vip &&
+                (r.Status == RegistrationStatus.Confirmed || r.Status == RegistrationStatus.Attended))
+            .GroupBy(r => r.EventId)
+            .Select(g => new { EventId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.EventId, x => x.Count, cancellationToken);
+    }
 }

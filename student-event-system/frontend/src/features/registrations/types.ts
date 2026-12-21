@@ -1,3 +1,5 @@
+import { TicketTier } from '@/features/vip-guests/types';
+
 export type RegistrationStatus =
   | 'Confirmed'
   | 'Waitlisted'
@@ -31,6 +33,8 @@ export interface RegistrationItem {
   appealId?: string | null;
   appealStatus?: AppealStatus | null;
   appealReviewNote?: string | null;
+  tier?: TicketTier;
+  seatLabel?: string | null;
 }
 
 export interface EventParticipantItem {
@@ -45,6 +49,8 @@ export interface EventParticipantItem {
   registeredAt: string;
   checkInTime?: string | null;
   checkOutTime?: string | null;
+  tier?: TicketTier;
+  seatLabel?: string | null;
 }
 
 export interface EventRegistrationsSummary {
@@ -57,4 +63,6 @@ export interface EventRegistrationsSummary {
   noShowCount: number;
   cancelledCount: number;
   participants: EventParticipantItem[];
+  vipCapacity?: number;
+  vipOccupiedCount?: number;
 }

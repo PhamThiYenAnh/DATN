@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  Armchair,
   Building2,
   CheckCircle2,
   Clock,
@@ -15,6 +16,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Ticket,
   UserCircle2,
   XCircle,
@@ -39,6 +41,7 @@ import { useAuthStore } from '@/store/authStore';
 import { toast } from '@/store/toastStore';
 import { cn } from '@/utils/cn';
 import { formatDateTime } from '@/utils/formatDate';
+import { getCheckTypeLabel, getRegistrationStatusLabel } from '@/utils/labels';
 
 const VERDICT_META: Record<
   TicketVerificationVerdict,
@@ -49,19 +52,19 @@ const VERDICT_META: Record<
   }
 > = {
   EligibleForCheckIn: {
-    headline: 'VÉ HỢP LỆ — SẴN SÀNG CHO QUA CỔNG (CHECK-IN)',
+    headline: 'VÉ HỢP LỆ — SẴN SÀNG CHO QUA CỔNG (VÀO)',
     containerClass:
       'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-700/70 dark:bg-emerald-950/50 dark:text-emerald-200',
     icon: CheckCircle2,
   },
   EligibleForCheckOut: {
-    headline: 'VÉ HỢP LỆ — SẴN SÀNG XÁC NHẬN CHECK-OUT',
+    headline: 'VÉ HỢP LỆ — SẴN SÀNG XÁC NHẬN RA CỔNG',
     containerClass:
       'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-700/70 dark:bg-emerald-950/50 dark:text-emerald-200',
     icon: CheckCircle2,
   },
   AlreadyCheckedIn: {
-    headline: 'ĐÃ CHECK-IN TRƯỚC ĐÓ',
+    headline: 'ĐÃ ĐIỂM DANH VÀO TRƯỚC ĐÓ',
     containerClass:
       'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700/70 dark:bg-amber-950/50 dark:text-amber-200',
     icon: Clock,
@@ -73,7 +76,7 @@ const VERDICT_META: Record<
     icon: ShieldCheck,
   },
   InWaitlist: {
-    headline: 'KHÔNG HỢP LỆ — ĐANG Ở HÀNG CHỜ (WAITLIST)',
+    headline: 'KHÔNG HỢP LỆ — ĐANG Ở HÀNG CHỜ',
     containerClass:
       'border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-700/70 dark:bg-rose-950/50 dark:text-rose-200',
     icon: AlertTriangle,
@@ -85,6 +88,45 @@ const VERDICT_META: Record<
     icon: XCircle,
   },
 };
+
+function playGateChime(tier: 'vip' | 'standard') {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const playTone = (freq: number, startOffset: number, duration: number, gainPeak: number) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = tier === 'vip' ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, now + startOffset);
+      gain.gain.setValueAtTime(0.0001, now + startOffset);
+      gain.gain.exponentialRampToValueAtTime(gainPeak, now + startOffset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + startOffset);
+      osc.stop(now + startOffset + duration + 0.02);
+    };
+
+    if (tier === 'vip') {
+      // Gentle royal dual-chime for VIP reception
+      playTone(880, 0, 0.16, 0.12);
+      playTone(1318.5, 0.14, 0.28, 0.14);
+    } else {
+      // Crisp single beep for standard ticket
+      playTone(784, 0, 0.12, 0.08);
+    }
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 650);
+  } catch {
+    // Ignore audio context restrictions on headless browsers or muted devices
+  }
+}
 
 export function TicketScannerDeskPage() {
   const user = useAuthStore((s) => s.user);
@@ -178,9 +220,16 @@ export function TicketScannerDeskPage() {
         checkType: targetCheckType,
       });
       setLastConfirmed(res);
-      toast.success(
-        `Đã xác nhận ${targetCheckType === 'CheckIn' ? 'Check-in' : 'Check-out'} cho ${res.studentName} (${res.studentCode || 'SV'})!`
-      );
+      if (res.ticketTier === 'Vip') {
+        playGateChime('vip');
+        toast.success(
+          `★ Đã đón tiếp VIP ${res.studentName}${res.seatLabel ? ` (Ghế ${res.seatLabel})` : ''}!`
+        );
+      } else {
+        toast.success(
+          `Đã xác nhận ${getCheckTypeLabel(targetCheckType).toLowerCase()} cho ${res.studentName} (${res.studentCode || 'SV'})!`
+        );
+      }
       // Re-inspect so the verification card updates immediately to show CheckInTime / Verifier
       try {
         const refreshed = await checkInApi.inspectTicket(selectedEventId, codeOrStudentCode.trim());
@@ -211,6 +260,7 @@ export function TicketScannerDeskPage() {
     try {
       const result = await checkInApi.inspectTicket(selectedEventId, trimmed);
       setInspection(result);
+      playGateChime(result.ticketTier === 'Vip' ? 'vip' : 'standard');
 
       if (allowAutoConfirm && autoConfirmOnScan) {
         const canAuto =
@@ -280,12 +330,12 @@ export function TicketScannerDeskPage() {
             <Badge tone="brand">
               <span className="inline-flex items-center gap-1">
                 <Radio className="h-3 w-3 animate-pulse" />
-                Realtime
+                Trực tuyến
               </span>
             </Badge>
           </div>
           <p className="mt-0.5 text-sm text-[#6B615A] dark:text-[#A89E96]">
-            Quét mã QR vé hoặc nhập MSSV để đối chiếu trực tiếp thông tin sinh viên và xác nhận cho qua cổng.
+            Quét mã QR vé Sinh viên hoặc Thiệp mời Đại biểu VIP (DNU-VIP-...) để đối chiếu và xác nhận cho qua cổng.
           </p>
         </div>
         {selectedEventId && (
@@ -341,15 +391,15 @@ export function TicketScannerDeskPage() {
                     : 'text-[#5C534D] hover:text-[#181512] dark:text-[#C7BEB6]'
                 )}
               >
-                Cổng Vào · Check-in
+                Cổng Vào · Điểm danh vào
               </button>
               <button
                 type="button"
                 disabled={!isCheckOutAllowed}
                 title={
                   isCheckOutAllowed
-                    ? 'Chuyển sang chế độ xác nhận Check-out cuối giờ'
-                    : 'Sự kiện này chỉ yêu cầu Check-in đầu giờ'
+                    ? 'Chuyển sang chế độ xác nhận điểm danh ra cuối giờ'
+                    : 'Sự kiện này chỉ yêu cầu điểm danh vào đầu giờ'
                 }
                 onClick={() => {
                   if (isCheckOutAllowed) setCheckType('CheckOut');
@@ -364,13 +414,13 @@ export function TicketScannerDeskPage() {
                 )}
               >
                 {!isCheckOutAllowed && <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />}
-                <span>Cổng Ra · Check-out</span>
+                <span>Cổng Ra · Điểm danh ra</span>
               </button>
             </div>
             {selectedEvent && !selectedEvent.requireCheckOut && (
               <p className="mt-1 flex items-center gap-1 text-[11px] text-[#7A7068] dark:text-[#9C9289]">
                 <Lock className="h-3 w-3 shrink-0 text-[#8A8078]" aria-hidden="true" />
-                <span>Sự kiện này chỉ yêu cầu Check-in đầu giờ</span>
+                <span>Sự kiện này chỉ yêu cầu điểm danh vào đầu giờ</span>
               </p>
             )}
           </div>
@@ -425,9 +475,9 @@ export function TicketScannerDeskPage() {
                 htmlFor="scanner-ticket-input"
                 className="flex items-center justify-between text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]"
               >
-                <span>Tra cứu nhanh Mã vé QR hoặc MSSV</span>
+                <span>Tra cứu nhanh Mã vé QR / Thiệp VIP hoặc MSSV</span>
                 <span className="font-mono text-[11px] font-normal text-[#8A8078]">
-                  VD: DNU-26AI-0001 hoặc SINHVIEN
+                  VD: DNU-VIP-26AI-0001, DNU-26AI-0001 hoặc SINHVIEN
                 </span>
               </label>
               <div className="flex gap-2">
@@ -438,7 +488,7 @@ export function TicketScannerDeskPage() {
                     type="text"
                     value={queryInput}
                     onChange={(e) => setQueryInput(e.target.value)}
-                    placeholder="Quét mã QR hoặc nhập Mã vé / MSSV..."
+                    placeholder="Quét mã QR hoặc nhập Mã vé VIP (DNU-VIP-...) / Mã vé SV / MSSV..."
                     className="h-11 w-full rounded-xl border border-[#E2DAD1] bg-white pl-9 pr-3 text-sm font-medium text-[#181512] placeholder:text-[#8A8078] focus:border-[#F36F21] focus:outline-none focus:ring-2 focus:ring-[#F36F21]/15 dark:border-[#38322D] dark:bg-[#161412] dark:text-[#FAF6F3]"
                   />
                 </div>
@@ -469,9 +519,43 @@ export function TicketScannerDeskPage() {
             </Card>
           )}
 
-          {/* Large, High-Contrast Student & Ticket Verification Card */}
-          {inspection && verdictMeta && (
-            <Card className="overflow-hidden p-0">
+          {/* Large, High-Contrast Student / VIP Guest & Ticket Verification Card */}
+          {inspection && verdictMeta && (() => {
+            const isVipTicket = inspection.ticketTier === 'Vip';
+            const isExternalVip = Boolean(inspection.isExternalVipGuest);
+            return (
+            <Card
+              className={cn(
+                'overflow-hidden p-0',
+                isVipTicket &&
+                  'border-2 border-amber-400 shadow-lg shadow-amber-500/15 ring-2 ring-amber-400/25 dark:border-amber-500/80 dark:ring-amber-500/20'
+              )}
+            >
+              {/* VIP Royal Reception Banner */}
+              {isVipTicket && (
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-[#D97706] via-[#F59E0B] to-[#F36F21] px-5 py-3 text-white">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/20 backdrop-blur-sm">
+                      <Crown className="h-4 w-4 text-white" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <p className="text-xs font-black uppercase tracking-wider">
+                        {isExternalVip
+                          ? 'CHÀO ĐÓN ĐẠI BIỂU / KHÁCH MỜI VIP'
+                          : 'CHÀO ĐÓN SINH VIÊN HẠNG VIP'}
+                      </p>
+                      <p className="text-[11px] font-medium text-amber-50/95">
+                        Mời lễ tân tiếp đón ưu tiên & dẫn vào khu vực Đại biểu
+                      </p>
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#181512]/85 px-3 py-1 text-xs font-extrabold tracking-wide text-amber-300 shadow-sm">
+                    <Armchair className="h-3.5 w-3.5" aria-hidden="true" />
+                    KHU ĐẠI BIỂU · GHẾ {inspection.seatLabel || 'VIP'}
+                  </span>
+                </div>
+              )}
+
               {/* Verdict Header Banner */}
               <div
                 className={cn(
@@ -486,48 +570,80 @@ export function TicketScannerDeskPage() {
                 </div>
               </div>
 
-              {/* Student Identity Block */}
+              {/* Guest / Student Identity Block */}
               <div className="space-y-4 p-5">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
                   {inspection.avatarUrl ? (
                     <img
                       src={inspection.avatarUrl}
                       alt={inspection.fullName}
-                      className="h-20 w-20 shrink-0 rounded-2xl object-cover ring-2 ring-[#FDEEE3] dark:ring-[#F36F21]/30"
+                      className={cn(
+                        'h-20 w-20 shrink-0 rounded-2xl object-cover ring-2',
+                        isVipTicket
+                          ? 'ring-amber-400 dark:ring-amber-500'
+                          : 'ring-[#FDEEE3] dark:ring-[#F36F21]/30'
+                      )}
                     />
                   ) : (
-                    <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-[#FDEEE3] text-[#E05A10] dark:bg-[#F36F21]/18 dark:text-[#FF944D]">
-                      <UserCircle2 className="h-11 w-11" />
+                    <div
+                      className={cn(
+                        'flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl',
+                        isVipTicket
+                          ? 'bg-gradient-to-br from-amber-100 to-orange-100 text-amber-700 ring-2 ring-amber-300 dark:from-amber-500/25 dark:to-[#F36F21]/20 dark:text-amber-300 dark:ring-amber-500/40'
+                          : 'bg-[#FDEEE3] text-[#E05A10] dark:bg-[#F36F21]/18 dark:text-[#FF944D]'
+                      )}
+                    >
+                      {isVipTicket ? (
+                        <Crown className="h-10 w-10" aria-hidden="true" />
+                      ) : (
+                        <UserCircle2 className="h-11 w-11" />
+                      )}
                     </div>
                   )}
 
-                  <div className="min-w-0 flex-1 space-y-1">
+                  <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="text-xl font-extrabold text-[#181512] dark:text-[#FAF6F3]">
                         {inspection.fullName}
                       </h2>
-                      {inspection.studentCode && (
+                      {isVipTicket && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-extrabold text-amber-900 dark:bg-amber-500/25 dark:text-amber-200">
+                          <Crown className="h-3.5 w-3.5 text-amber-600 dark:text-amber-300" aria-hidden="true" />
+                          {isExternalVip ? 'KHÁCH MỜI VIP' : 'VÉ HẠNG VIP'}
+                        </span>
+                      )}
+                      {!isExternalVip && inspection.studentCode && (
                         <Badge tone="brand">MSSV: {inspection.studentCode}</Badge>
                       )}
-                      {!inspection.studentIsActive && <Badge tone="danger">Tài khoản bị khóa</Badge>}
+                      {!isExternalVip && !inspection.studentIsActive && (
+                        <Badge tone="danger">Tài khoản bị khóa</Badge>
+                      )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#5C534D] dark:text-[#C7BEB6]">
-                      <span className="inline-flex items-center gap-1">
-                        <Building2 className="h-3.5 w-3.5 text-[#F36F21]" />
-                        {inspection.facultyName || 'Chưa phân khoa'}
-                      </span>
-                      <span className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-300">
-                        <Crown className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
-                        Uy tín: {inspection.reputationScore}/100
-                      </span>
-                    </div>
+                    {isExternalVip ? (
+                      <p className="text-sm font-bold text-amber-800 dark:text-amber-300">
+                        {inspection.vipTitleOrOrganization || 'Đại biểu / Khách mời danh dự'}
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#5C534D] dark:text-[#C7BEB6]">
+                        <span className="inline-flex items-center gap-1">
+                          <Building2 className="h-3.5 w-3.5 text-[#F36F21]" />
+                          {inspection.facultyName || 'Chưa phân khoa'}
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-300">
+                          <Crown className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+                          Uy tín: {inspection.reputationScore}/100
+                        </span>
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#7A7068] dark:text-[#9C9289]">
-                      <span className="inline-flex items-center gap-1">
-                        <Mail className="h-3.5 w-3.5" />
-                        {inspection.email}
-                      </span>
+                      {inspection.email && (
+                        <span className="inline-flex items-center gap-1">
+                          <Mail className="h-3.5 w-3.5" />
+                          {inspection.email}
+                        </span>
+                      )}
                       {inspection.phoneNumber && (
                         <span className="inline-flex items-center gap-1">
                           <Phone className="h-3.5 w-3.5" />
@@ -537,6 +653,30 @@ export function TicketScannerDeskPage() {
                     </div>
                   </div>
                 </div>
+
+                {/* VIP Seat & Reception Note Box */}
+                {isVipTicket && (
+                  <div className="grid grid-cols-1 gap-3 rounded-xl border border-amber-300/90 bg-amber-50/90 p-3.5 dark:border-amber-500/40 dark:bg-amber-950/35 sm:grid-cols-2">
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300">
+                        Khu vực & Số ghế Đại biểu
+                      </p>
+                      <p className="mt-0.5 flex items-center gap-1.5 text-base font-black text-[#181512] dark:text-amber-100">
+                        <Armchair className="h-4 w-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                        KHU ĐẠI BIỂU · GHẾ {inspection.seatLabel || 'VIP'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300">
+                        Ghi chú Lễ tân đón tiếp
+                      </p>
+                      <p className="mt-0.5 text-xs font-semibold text-[#3F3832] dark:text-amber-100/90">
+                        {inspection.receptionNote ||
+                          'Đón tiếp ưu tiên tại sảnh chính và hướng dẫn vào hàng ghế VIP.'}
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 {/* Ticket & Event Details */}
                 <div className="grid grid-cols-1 gap-3 rounded-xl border border-[#EFEAE4] bg-[#FAF7F4] p-3.5 text-xs dark:border-[#2B2623] dark:bg-[#211E1B] sm:grid-cols-2">
@@ -550,7 +690,7 @@ export function TicketScannerDeskPage() {
                   <div>
                     <p className="text-[#7A7068] dark:text-[#9C9289]">Trạng thái đăng ký</p>
                     <p className="mt-0.5 font-bold text-[#181512] dark:text-[#FAF6F3]">
-                      {inspection.registrationStatus}
+                      {getRegistrationStatusLabel(inspection.registrationStatus)}
                       {!inspection.isAssignedEventMatch && (
                         <span className="ml-1.5 text-rose-600 dark:text-rose-400">
                           (SAI SỰ KIỆN!)
@@ -565,20 +705,20 @@ export function TicketScannerDeskPage() {
                     </p>
                   </div>
                   <div>
-                    <p className="text-[#7A7068] dark:text-[#9C9289]">Thời điểm Check-in</p>
+                    <p className="text-[#7A7068] dark:text-[#9C9289]">Thời điểm điểm danh vào</p>
                     <p className="mt-0.5 font-medium text-[#181512] dark:text-[#FAF6F3]">
-                      {inspection.checkInTime ? formatDateTime(inspection.checkInTime) : 'Chưa Check-in'}
+                      {inspection.checkInTime ? formatDateTime(inspection.checkInTime) : 'Chưa điểm danh vào'}
                     </p>
                   </div>
                   <div>
                     <p className="text-[#7A7068] dark:text-[#9C9289]">
-                      {inspection.requireCheckOut ? 'Thời điểm Check-out' : 'Người xác nhận'}
+                      {inspection.requireCheckOut ? 'Thời điểm điểm danh ra' : 'Người xác nhận'}
                     </p>
                     <p className="mt-0.5 font-medium text-[#181512] dark:text-[#FAF6F3]">
                       {inspection.requireCheckOut
                         ? inspection.checkOutTime
                           ? formatDateTime(inspection.checkOutTime)
-                          : 'Chưa Check-out'
+                          : 'Chưa điểm danh ra'
                         : inspection.verifiedByName || '—'}
                     </p>
                   </div>
@@ -589,7 +729,11 @@ export function TicketScannerDeskPage() {
                   {canConfirmSelectedMode ? (
                     <Button
                       size="lg"
-                      className="flex-1 py-3 text-sm font-extrabold"
+                      className={cn(
+                        'flex-1 py-3 text-sm font-extrabold',
+                        isVipTicket &&
+                          'bg-gradient-to-r from-[#D97706] via-[#F59E0B] to-[#F36F21] text-white shadow-md shadow-amber-500/25 hover:brightness-105'
+                      )}
                       disabled={confirming}
                       onClick={() =>
                         void runConfirmScan(
@@ -598,12 +742,20 @@ export function TicketScannerDeskPage() {
                         )
                       }
                     >
-                      <CheckCircle2 className="h-5 w-5" />
+                      {isVipTicket ? (
+                        <Sparkles className="h-5 w-5" aria-hidden="true" />
+                      ) : (
+                        <CheckCircle2 className="h-5 w-5" />
+                      )}
                       {confirming
                         ? 'Đang ghi nhận...'
                         : checkType === 'CheckIn'
-                          ? 'Xác nhận Cho Qua Cổng (Check-in)'
-                          : 'Xác nhận Ra Cổng (Check-out)'}
+                          ? isVipTicket
+                            ? '★ Xác nhận Cho Qua Cổng · Đón Khách VIP'
+                            : 'Xác nhận Cho Qua Cổng (Vào)'
+                          : isVipTicket
+                            ? '★ Xác nhận Tiễn Khách VIP Ra Cổng'
+                            : 'Xác nhận Ra Cổng'}
                     </Button>
                   ) : inspection.canConfirmCheckIn && checkType !== 'CheckIn' ? (
                     <Button
@@ -618,7 +770,7 @@ export function TicketScannerDeskPage() {
                       }
                     >
                       <CheckCircle2 className="h-5 w-5" />
-                      Chuyển sang Xác nhận Check-in ngay
+                      Chuyển sang Xác nhận vào cổng ngay
                     </Button>
                   ) : inspection.canConfirmCheckOut && checkType !== 'CheckOut' ? (
                     <Button
@@ -634,7 +786,7 @@ export function TicketScannerDeskPage() {
                       }
                     >
                       <CheckCircle2 className="h-5 w-5" />
-                      Xác nhận Check-out cuối giờ
+                      Xác nhận điểm danh ra cuối giờ
                     </Button>
                   ) : null}
 
@@ -656,8 +808,9 @@ export function TicketScannerDeskPage() {
                   <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300">
                     <CheckCircle2 className="h-4 w-4 shrink-0" />
                     <span>
-                      Đã lưu thành công ({lastConfirmed.actionPerformed}) · Trạng thái:{' '}
-                      <strong>{lastConfirmed.registrationStatus}</strong>
+                      Đã lưu thành công ({getCheckTypeLabel(lastConfirmed.actionPerformed)}) · Trạng thái:{' '}
+                      <strong>{getRegistrationStatusLabel(lastConfirmed.registrationStatus)}</strong>
+                      {lastConfirmed.seatLabel ? ` · Ghế: ${lastConfirmed.seatLabel}` : ''}
                       {lastConfirmed.verifiedByName
                         ? ` · Xác nhận bởi: ${lastConfirmed.verifiedByName}`
                         : ''}
@@ -666,7 +819,8 @@ export function TicketScannerDeskPage() {
                 )}
               </div>
             </Card>
-          )}
+            );
+          })()}
         </div>
 
         {/* RIGHT COLUMN (5 cols): Live Attendance Progress & Recent Scanned Feed */}
@@ -701,7 +855,7 @@ export function TicketScannerDeskPage() {
                   </p>
                 </div>
                 <div className="rounded-xl bg-amber-50 p-2.5 dark:bg-amber-500/15">
-                  <p className="text-[11px] text-amber-700 dark:text-amber-300">Đã Check-in</p>
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300">Đã vào cổng</p>
                   <p className="mt-0.5 text-lg font-extrabold tabular-nums text-amber-700 dark:text-amber-300">
                     {attendance.checkedInOnlyCount}
                   </p>
@@ -722,7 +876,9 @@ export function TicketScannerDeskPage() {
                 Chưa có sinh viên đủ điều kiện điểm danh cho sự kiện này.
               </p>
             ) : (
-              attendance.items.map((item) => (
+              attendance.items.map((item) => {
+                const isVipRow = item.ticketTier === 'Vip';
+                return (
                 <button
                   key={item.registrationId}
                   type="button"
@@ -733,18 +889,38 @@ export function TicketScannerDeskPage() {
                       void handleInspect(code, false);
                     }
                   }}
-                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-[#EFEAE4] bg-[#FAF7F4] px-3 py-2.5 text-left text-xs transition-colors hover:border-[#F36F21]/40 hover:bg-[#FFF5EE] dark:border-[#2B2623] dark:bg-[#211E1B] dark:hover:border-[#F36F21]/40"
+                  className={cn(
+                    'flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs transition-colors',
+                    isVipRow
+                      ? 'border-amber-300/80 bg-amber-50/70 hover:border-amber-400 hover:bg-amber-50 dark:border-amber-500/40 dark:bg-amber-950/25 dark:hover:border-amber-500/70'
+                      : 'border-[#EFEAE4] bg-[#FAF7F4] hover:border-[#F36F21]/40 hover:bg-[#FFF5EE] dark:border-[#2B2623] dark:bg-[#211E1B] dark:hover:border-[#F36F21]/40'
+                  )}
                 >
                   <div className="min-w-0">
-                    <p className="truncate font-bold text-[#181512] dark:text-[#FAF6F3]">
-                      {item.fullName}{' '}
-                      <span className="font-mono font-normal text-[#7A7068] dark:text-[#9C9289]">
-                        ({item.studentCode || 'SV'})
-                      </span>
-                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate font-bold text-[#181512] dark:text-[#FAF6F3]">
+                        {item.fullName}{' '}
+                        {!item.isExternalVipGuest && (
+                          <span className="font-mono font-normal text-[#7A7068] dark:text-[#9C9289]">
+                            ({item.studentCode || 'SV'})
+                          </span>
+                        )}
+                      </p>
+                      {isVipRow && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-900 dark:bg-amber-500/25 dark:text-amber-200">
+                          <Crown className="h-2.5 w-2.5" aria-hidden="true" />
+                          VIP{item.seatLabel ? ` · ${item.seatLabel}` : ''}
+                        </span>
+                      )}
+                    </div>
+                    {item.isExternalVipGuest && item.vipTitleOrOrganization && (
+                      <p className="mt-0.5 truncate text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                        {item.vipTitleOrOrganization}
+                      </p>
+                    )}
                     <p className="mt-0.5 truncate font-mono text-[11px] text-[#7A7068] dark:text-[#9C9289]">
                       {item.ticketCode || '—'}
-                      {item.checkInTime ? ` · In ${formatDateTime(item.checkInTime)}` : ''}
+                      {item.checkInTime ? ` · Vào ${formatDateTime(item.checkInTime)}` : ''}
                     </p>
                     {item.verifiedByName && (
                       <p className="mt-0.5 truncate text-[10px] text-[#8A8078]">
@@ -761,10 +937,11 @@ export function TicketScannerDeskPage() {
                           : 'neutral'
                     }
                   >
-                    {item.attendanceStage}
+                    {item.attendanceStage === 'Đã Check-in' ? 'Đã điểm danh vào' : item.attendanceStage}
                   </Badge>
                 </button>
-              ))
+                );
+              })
             )}
           </div>
         </Card>
@@ -776,7 +953,7 @@ export function TicketScannerDeskPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 font-bold text-[#181512] dark:text-[#FAF6F3]">
               <ShieldAlert className="h-5 w-5 text-rose-600" />
-              Cảnh báo Gian lận Điểm danh (Anti-Buddy-CheckIn)
+              Cảnh báo Gian lận Điểm danh (Chống điểm danh hộ)
             </h2>
             <Badge tone={suspiciousLogs.length > 0 ? 'danger' : 'success'}>
               {suspiciousLogs.length} lượt cảnh báo

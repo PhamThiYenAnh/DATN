@@ -38,6 +38,8 @@ public static class DependencyInjection
         services.AddScoped<IEventRepository, EventRepository>();
         services.AddScoped<IEventApprovalLogRepository, EventApprovalLogRepository>();
         services.AddScoped<IEventScannerAssignmentRepository, EventScannerAssignmentRepository>();
+        services.AddScoped<IEventStaffAssignmentRepository, EventStaffAssignmentRepository>();
+        services.AddScoped<IEventVipGuestRepository, EventVipGuestRepository>();
         services.AddScoped<IRegistrationRepository, RegistrationRepository>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();

@@ -21,6 +21,7 @@ import { toast } from '@/store/toastStore';
 import { getDeviceFingerprintHash } from '@/utils/deviceFingerprint';
 import { formatDateTime } from '@/utils/formatDate';
 import { DEFAULT_CAMPUS_COORDS } from '@/utils/geo';
+import { getCheckTypeLabel, getRegistrationStatusLabel } from '@/utils/labels';
 
 interface ReferenceEventOption {
   id: string;
@@ -129,7 +130,7 @@ export function CheckInPage() {
         });
       },
       () => {
-        setGpsError('Chưa lấy được tọa độ GPS. Vui lòng cấp quyền Vị trí (Location) cho trình duyệt.');
+        setGpsError('Chưa lấy được tọa độ GPS. Vui lòng cấp quyền vị trí cho trình duyệt.');
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
@@ -174,7 +175,7 @@ export function CheckInPage() {
         setSelectedEventId(res.eventId);
       }
       toast.success(
-        `${res.actionPerformed === 'CheckIn' ? 'Check-in' : 'Check-out'} thành công sự kiện "${res.eventTitle}"!`
+        `${getCheckTypeLabel(res.actionPerformed)} thành công sự kiện "${res.eventTitle}"!`
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Điểm danh thất bại.';
@@ -290,11 +291,11 @@ export function CheckInPage() {
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
             <div className="space-y-0.5">
               <p className="font-bold">
-                {result.actionPerformed === 'CheckIn' ? 'Check-in' : 'Check-out'} thành công!
+                {getCheckTypeLabel(result.actionPerformed)} thành công!
               </p>
               <p className="text-xs">{result.eventTitle}</p>
               <p className="text-xs">
-                Trạng thái: <strong>{result.registrationStatus}</strong> · Thời gian:{' '}
+                Trạng thái: <strong>{getRegistrationStatusLabel(result.registrationStatus)}</strong> · Thời gian:{' '}
                 {formatDateTime(result.checkOutTime || result.checkInTime)}
                 {result.distanceMeters != null ? ` · Khoảng cách: ${result.distanceMeters}m` : ''}
               </p>

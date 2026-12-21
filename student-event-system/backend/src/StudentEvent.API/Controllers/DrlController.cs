@@ -34,7 +34,7 @@ public class DrlController : ControllerBase
     }
 
     [HttpGet("events/{eventId:guid}/export-drl")]
-    [Authorize(Roles = "EventManager,Admin")]
+    [Authorize]
     public async Task<IActionResult> ExportEventDrl(Guid eventId, CancellationToken cancellationToken)
     {
         var (bytes, fileName) = await _drlService.ExportEventDrlExcelAsync(

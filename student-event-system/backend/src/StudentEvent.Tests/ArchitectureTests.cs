@@ -8,7 +8,9 @@ using StudentEvent.Application.DTOs.Auth;
 using StudentEvent.Application.DTOs.Certificates;
 using StudentEvent.Application.DTOs.CheckIns;
 using StudentEvent.Application.DTOs.Events;
+using StudentEvent.Application.DTOs.Permissions;
 using StudentEvent.Application.DTOs.Registrations;
+using StudentEvent.Application.DTOs.VipGuests;
 using StudentEvent.Domain.Entities;
 
 namespace StudentEvent.Tests;
@@ -97,7 +99,12 @@ public class ArchitectureTests
             typeof(UpdateSemesterRequest),
             typeof(AdminCreateUserRequest),
             typeof(AdminUpdateUserRequest),
-            typeof(AdjustReputationRequest)
+            typeof(AdjustReputationRequest),
+            typeof(UpdateEventManagerPermissionsRequest),
+            typeof(UpsertEventStaffPermissionRequest),
+            typeof(CreateVipGuestRequest),
+            typeof(UpdateVipGuestRequest),
+            typeof(UpdateRegistrationTierRequest)
         };
 
         foreach (var dtoType in requiredRequestTypes)

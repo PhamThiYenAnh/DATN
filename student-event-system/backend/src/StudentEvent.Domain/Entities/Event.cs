@@ -20,6 +20,8 @@ public class Event : BaseEntity
 
     public int MaxCapacity { get; set; }
     public int RegisteredCount { get; set; }
+    public int VipCapacity { get; set; } = 0;
+    public EventPermission ManagerPermissions { get; set; } = EventPermission.AllManagerDefault;
     public int DrlPoints { get; set; }
     public EventStatus Status { get; set; } = EventStatus.Draft;
     public bool RequireCheckOut { get; set; }
@@ -46,6 +48,8 @@ public class Event : BaseEntity
     public ICollection<Registration> Registrations { get; set; } = new List<Registration>();
     public ICollection<EventApprovalLog> ApprovalLogs { get; set; } = new List<EventApprovalLog>();
     public ICollection<EventScannerAssignment> ScannerAssignments { get; set; } = new List<EventScannerAssignment>();
+    public ICollection<EventVipGuest> VipGuests { get; set; } = new List<EventVipGuest>();
+    public ICollection<EventStaffAssignment> StaffAssignments { get; set; } = new List<EventStaffAssignment>();
 
     public bool HasAvailableSlot() => RegisteredCount < MaxCapacity;
 

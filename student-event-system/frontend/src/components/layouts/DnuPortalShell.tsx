@@ -21,6 +21,7 @@ import {
   QrCode,
   ScanLine,
   Search,
+  ShieldCheck,
   Star,
   Ticket,
   User,
@@ -30,6 +31,7 @@ import {
 import { DnuBrandMark } from '@/components/ui/DnuBrandMark';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { authApi } from '@/features/auth/api';
+import { eventPermissionsApi } from '@/features/event-permissions/api';
 import { NotificationBell } from '@/features/notifications/components/NotificationBell';
 import {
   AuthUser,
@@ -79,11 +81,11 @@ function getRoleSubtitle(user: AuthUser | null, portalRole: UserRole): string {
 function getBrandAccent(portalRole: UserRole): string {
   switch (portalRole) {
     case 'Admin':
-      return 'Admin';
+      return 'Quản trị';
     case 'EventManager':
-      return 'Manager';
+      return 'Chủ nhiệm';
     case 'TicketScanner':
-      return 'Scanner';
+      return 'Soát vé';
     default:
       return 'UniEvent';
   }
@@ -296,7 +298,7 @@ function buildNavSections(portalRole: UserRole): NavSection[] {
         {
           key: 'hangfire',
           to: '/hangfire',
-          label: 'Hangfire Jobs',
+          label: 'Tác vụ chạy nền',
           icon: BarChart2,
           external: true,
         },
@@ -327,8 +329,14 @@ function resolvePageHeading(
   if (pathname.endsWith('/live-qr')) {
     return { title: 'Chiếu QR Hội trường', icon: QrCode };
   }
-  if (pathname.endsWith('/registrations') && !pathname.startsWith('/student/')) {
-    return { title: 'Danh sách tham dự & Khảo sát', icon: Users };
+  if (pathname === '/scoped-events') {
+    return { title: 'Sự kiện được phân quyền', icon: ShieldCheck };
+  }
+  if (pathname.startsWith('/scoped-events/scan-ticket')) {
+    return { title: 'Trạm Soát Vé QR', icon: ScanLine };
+  }
+  if (pathname.endsWith('/manage') || (pathname.endsWith('/registrations') && !pathname.startsWith('/student/'))) {
+    return { title: 'Trung tâm Điều hành Sự kiện', icon: Users };
   }
 
   const matched = navItems.find((item) => !item.external && item.match?.(pathname));
@@ -391,7 +399,60 @@ export function DnuPortalShell() {
   const profilePath = getRoleProfilePath(portalRole);
   const roleSubtitle = getRoleSubtitle(user, portalRole);
 
-  const navSections = useMemo(() => buildNavSections(portalRole), [portalRole]);
+  const [hasScopedNav, setHasScopedNav] = useState(false);
+
+  useEffect(() => {
+    if (!user || (portalRole !== 'Student' && portalRole !== 'TicketScanner')) {
+      setHasScopedNav(false);
+      return;
+    }
+
+    let cancelled = false;
+    eventPermissionsApi
+      .getMyScopedEvents()
+      .then((list) => {
+        if (cancelled) return;
+        if (portalRole === 'Student') {
+          setHasScopedNav(list.length > 0);
+        } else {
+          // For TicketScanner, show extra workspace when granted permissions beyond basic OperateScanner
+          setHasScopedNav(
+            list.some((item) =>
+              item.myEffectivePermissions.some((perm) => perm !== 'OperateScanner')
+            )
+          );
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setHasScopedNav(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, portalRole]);
+
+  const navSections = useMemo(() => {
+    const base = buildNavSections(portalRole);
+    if (!hasScopedNav) return base;
+    return [
+      ...base,
+      {
+        key: 'scoped-assignments',
+        title: 'Nhiệm vụ được giao',
+        items: [
+          {
+            key: 'scoped-events',
+            to: '/scoped-events',
+            label: 'Sự kiện được phân quyền',
+            mobileLabel: 'Nhiệm vụ',
+            icon: ShieldCheck,
+            match: (p: string) => p.startsWith('/scoped-events'),
+          },
+        ],
+      },
+    ];
+  }, [portalRole, hasScopedNav]);
   const flatNavItems = useMemo(() => navSections.flatMap((sec) => sec.items), [navSections]);
   const pageHeading = useMemo(
     () => resolvePageHeading(location.pathname, portalRole, flatNavItems),

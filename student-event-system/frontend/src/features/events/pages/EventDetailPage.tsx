@@ -7,6 +7,7 @@ import {
   CalendarPlus,
   ChevronDown,
   Crosshair,
+  Crown,
   ExternalLink,
   MapPin,
   QrCode,
@@ -31,6 +32,7 @@ import { useAuthStore } from '@/store/authStore';
 import { toast } from '@/store/toastStore';
 import { buildGoogleCalendarUrl, downloadEventIcs } from '@/utils/calendarExport';
 import { formatDateTime } from '@/utils/formatDate';
+import { getRegistrationStatusLabel } from '@/utils/labels';
 
 export function EventDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -119,7 +121,7 @@ export function EventDetailPage() {
       if (reg.status === 'Confirmed') {
         toast.success(`Đăng ký thành công! Mã vé của bạn: ${reg.ticketCode}`);
       } else {
-        toast.info('Sự kiện đã đủ chỗ. Bạn đã được thêm vào danh sách chờ (Waitlist).');
+        toast.info('Sự kiện đã đủ chỗ. Bạn đã được thêm vào danh sách chờ.');
       }
       await loadDetail();
     } catch (err) {
@@ -200,11 +202,17 @@ export function EventDetailPage() {
               <Building2 className="h-3 w-3" />
               {event.facultyName}
             </Link>
-            {event.requireCheckOut && <Badge tone="warning">Yêu cầu Check-out</Badge>}
+            {event.requireCheckOut && <Badge tone="warning">Điểm danh 2 lượt</Badge>}
             {myStatus && (
               <Badge tone={myStatus === 'Confirmed' || myStatus === 'Attended' ? 'success' : 'warning'}>
-                Trạng thái của bạn: {myStatus === 'Excused' ? 'Vắng có phép' : myStatus}
+                Trạng thái của bạn: {getRegistrationStatusLabel(myStatus)}
               </Badge>
+            )}
+            {event.currentUserTicketTier === 'Vip' && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-500 to-[#F36F21] px-2.5 py-0.5 text-xs font-extrabold text-white shadow-sm">
+                <Crown className="h-3 w-3 fill-amber-200" aria-hidden="true" />
+                ★ VÉ VIP{event.currentUserSeatLabel ? ` · ${event.currentUserSeatLabel}` : ''}
+              </span>
             )}
           </div>
 
@@ -258,7 +266,7 @@ export function EventDetailPage() {
                       className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#3F3832] transition-colors hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C] dark:hover:text-[#FAF6F3]"
                     >
                       <CalendarPlus className="h-3.5 w-3.5 text-[#F36F21]" aria-hidden="true" />
-                      Tải file lịch (.ics)
+                      Tải tệp lịch (.ics)
                     </button>
                     <a
                       href={buildGoogleCalendarUrl({
@@ -380,7 +388,7 @@ export function EventDetailPage() {
                     {submitting
                       ? 'Đang xử lý...'
                       : isFull
-                        ? 'Vào danh sách chờ (Waitlist)'
+                        ? 'Vào danh sách chờ'
                         : `Đăng ký tham gia (+${event.drlPoints} ĐRL)`}
                   </Button>
                 )}
@@ -483,6 +491,8 @@ export function EventDetailPage() {
           eventStartTime={event.startTime}
           eventEndTime={event.endTime}
           eventLocation={event.locationName}
+          tier={event.currentUserTicketTier ?? 'Standard'}
+          seatLabel={event.currentUserSeatLabel}
         />
       )}
 

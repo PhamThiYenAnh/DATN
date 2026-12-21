@@ -1,5 +1,7 @@
 import { SemesterItem } from '@/features/drl/types';
+import { EventPermissionFlag } from '@/features/event-permissions/types';
 import { RegistrationStatus } from '@/features/registrations/types';
+import { TicketTier } from '@/features/vip-guests/types';
 
 export type EventStatus =
   | 'Draft'
@@ -84,6 +86,9 @@ export interface EventSummary {
   semesterId?: string | null;
   semesterCode?: string | null;
   semesterName?: string | null;
+  vipCapacity?: number;
+  vipOccupiedCount?: number;
+  myEffectivePermissions?: EventPermissionFlag[] | null;
 }
 
 export interface EventDetail extends EventSummary {
@@ -97,8 +102,11 @@ export interface EventDetail extends EventSummary {
   currentUserRegistrationId?: string | null;
   currentUserRegistrationStatus?: RegistrationStatus | null;
   currentUserTicketCode?: string | null;
+  currentUserTicketTier?: TicketTier | null;
+  currentUserSeatLabel?: string | null;
   approvalLogs?: EventApprovalLogItem[] | null;
   scheduleConflictWarnings?: string[] | null;
+  managerPermissions?: EventPermissionFlag[] | null;
 }
 
 export interface EventFilterParams {
@@ -124,6 +132,7 @@ export interface UpsertEventPayload {
   longitude?: number | null;
   checkInRadiusMeters: number;
   maxCapacity: number;
+  vipCapacity?: number;
   drlPoints: number;
   requireCheckOut: boolean;
   facultyId?: string | null;

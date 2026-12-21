@@ -1,16 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import {
+  ArrowDownCircle,
   ArrowLeft,
   BarChart3,
+  Crown,
   Download,
   Filter,
   MessageSquareText,
   QrCode,
   Search,
   ShieldAlert,
+  ShieldCheck,
   Star,
   Users,
+  X,
 } from 'lucide-react';
 import {
   Bar,
@@ -31,15 +35,28 @@ import { EventFeedbackAnalytics } from '@/features/certificates/types';
 import { checkInApi } from '@/features/checkin/api';
 import { SuspiciousCheckInAttemptType, SuspiciousCheckInLogItem } from '@/features/checkin/types';
 import { drlApi } from '@/features/drl/api';
+import { eventPermissionsApi } from '@/features/event-permissions/api';
+import { EventPermissionsTab } from '@/features/event-permissions/components/EventPermissionsTab';
+import {
+  EventPermissionFlag,
+  EventPermissionsOverview,
+  hasEventPermission,
+} from '@/features/event-permissions/types';
 import { registrationsApi } from '@/features/registrations/api';
-import { EventRegistrationsSummary, RegistrationStatus } from '@/features/registrations/types';
+import {
+  EventParticipantItem,
+  EventRegistrationsSummary,
+  RegistrationStatus,
+} from '@/features/registrations/types';
+import { vipGuestsApi } from '@/features/vip-guests/api';
+import { EventVipGuestsTab } from '@/features/vip-guests/components/EventVipGuestsTab';
 import { useAuthStore } from '@/store/authStore';
 import { toast } from '@/store/toastStore';
 import { cn } from '@/utils/cn';
 import { formatDateTime } from '@/utils/formatDate';
 import { useDebounce } from '@/utils/useDebounce';
 
-type ManageTab = 'participants' | 'feedbacks' | 'suspicious';
+type ManageTab = 'participants' | 'vip' | 'permissions' | 'feedbacks' | 'suspicious';
 
 const suspiciousAttemptLabels: Record<SuspiciousCheckInAttemptType, string> = {
   DeviceSharedAttempt: 'Quét hộ cùng thiết bị',
@@ -57,22 +74,22 @@ const statusTone: Record<RegistrationStatus, 'success' | 'warning' | 'neutral' |
 };
 
 const statusLabel: Record<RegistrationStatus, string> = {
-  Confirmed: 'Chính thức (Confirmed)',
-  Waitlisted: 'Danh sách chờ (Waitlisted)',
-  Cancelled: 'Đã hủy (Cancelled)',
-  Attended: 'Đã tham dự (Attended)',
-  NoShow: 'Vắng mặt (No-Show)',
-  Excused: 'Vắng có phép (Excused)',
+  Confirmed: 'Chính thức',
+  Waitlisted: 'Danh sách chờ',
+  Cancelled: 'Đã hủy',
+  Attended: 'Đã tham dự',
+  NoShow: 'Vắng mặt',
+  Excused: 'Vắng có phép',
 };
 
 const statusOptions: Array<{ value: 'ALL' | RegistrationStatus; label: string }> = [
   { value: 'ALL', label: 'Tất cả trạng thái' },
-  { value: 'Confirmed', label: 'Chính thức (Confirmed)' },
-  { value: 'Waitlisted', label: 'Danh sách chờ (Waitlisted)' },
-  { value: 'Attended', label: 'Đã tham dự (Attended)' },
-  { value: 'NoShow', label: 'Vắng mặt (No-Show)' },
-  { value: 'Excused', label: 'Vắng có phép (Excused)' },
-  { value: 'Cancelled', label: 'Đã hủy (Cancelled)' },
+  { value: 'Confirmed', label: 'Chính thức' },
+  { value: 'Waitlisted', label: 'Danh sách chờ' },
+  { value: 'Attended', label: 'Đã tham dự' },
+  { value: 'NoShow', label: 'Vắng mặt' },
+  { value: 'Excused', label: 'Vắng có phép' },
+  { value: 'Cancelled', label: 'Đã hủy' },
 ];
 
 const surveyQuestionTitles: Record<string, string> = {
@@ -82,15 +99,33 @@ const surveyQuestionTitles: Record<string, string> = {
 
 export function EventRegistrationsPage() {
   const { eventId } = useParams<{ eventId: string }>();
+  const location = useLocation();
   const user = useAuthStore((s) => s.user);
-  const routePrefix = user?.role === 'Admin' ? '/admin' : '/manager';
+  const isScopedRoute = location.pathname.startsWith('/scoped-events');
+  const isAdmin = user?.role === 'Admin';
+  const routePrefix = isAdmin ? '/admin' : '/manager';
+  const backPath = isScopedRoute ? '/scoped-events' : `${routePrefix}/events`;
+  const liveQrPath = isScopedRoute
+    ? `/scoped-events/${eventId}/live-qr`
+    : `${routePrefix}/events/${eventId}/live-qr`;
 
+  const [permOverview, setPermOverview] = useState<EventPermissionsOverview | null>(null);
+  const [loadingPerms, setLoadingPerms] = useState(true);
   const [activeTab, setActiveTab] = useState<ManageTab>('participants');
+
   const [summary, setSummary] = useState<EventRegistrationsSummary | null>(null);
+  const [vipStats, setVipStats] = useState<{ vipCapacity: number; occupiedVipCount: number } | null>(
+    null
+  );
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 350);
   const [statusFilter, setStatusFilter] = useState<'ALL' | RegistrationStatus>('ALL');
   const [loading, setLoading] = useState(true);
+
+  // Student VIP Upgrade Modal
+  const [upgradeTarget, setUpgradeTarget] = useState<EventParticipantItem | null>(null);
+  const [upgradeSeatLabel, setUpgradeSeatLabel] = useState('VIP-SV01');
+  const [updatingTierId, setUpdatingTierId] = useState<string | null>(null);
 
   const [analytics, setAnalytics] = useState<EventFeedbackAnalytics | null>(null);
   const [loadingAnalytics, setLoadingAnalytics] = useState(false);
@@ -100,13 +135,68 @@ export function EventRegistrationsPage() {
   const [loadingSuspicious, setLoadingSuspicious] = useState(false);
   const [exportingExcel, setExportingExcel] = useState(false);
 
+  const effectivePerms: EventPermissionFlag[] = permOverview?.myEffectivePermissions ?? [];
+  const canViewParticipants =
+    isAdmin ||
+    hasEventPermission(effectivePerms, 'ManageRegistrationsAndAppeals') ||
+    hasEventPermission(effectivePerms, 'ManageVip');
+  const canManageVip = isAdmin || hasEventPermission(effectivePerms, 'ManageVip');
+  const canViewPermissionsTab =
+    isAdmin ||
+    Boolean(permOverview && permOverview.manager.userId === user?.id) ||
+    hasEventPermission(effectivePerms, 'ManagePermissions');
+  const canManageRegAndAppeals =
+    isAdmin || hasEventPermission(effectivePerms, 'ManageRegistrationsAndAppeals');
+  const canProjectLiveQr = isAdmin || hasEventPermission(effectivePerms, 'ProjectLiveQr');
+
+  // Load per-event permissions first so tabs & actions adapt immediately
+  useEffect(() => {
+    if (!eventId) return;
+    setLoadingPerms(true);
+    eventPermissionsApi
+      .getEventPermissions(eventId)
+      .then((res) => {
+        setPermOverview(res);
+      })
+      .catch(() => {
+        setPermOverview(null);
+      })
+      .finally(() => setLoadingPerms(false));
+  }, [eventId]);
+
+  // Ensure activeTab switches to an authorized tab if user doesn't have access to current one
+  useEffect(() => {
+    if (loadingPerms || !permOverview) return;
+    if (activeTab === 'participants' && !canViewParticipants) {
+      if (canManageVip) setActiveTab('vip');
+      else if (canViewPermissionsTab) setActiveTab('permissions');
+    } else if (activeTab === 'vip' && !canManageVip) {
+      if (canViewParticipants) setActiveTab('participants');
+      else if (canViewPermissionsTab) setActiveTab('permissions');
+    } else if (activeTab === 'permissions' && !canViewPermissionsTab) {
+      if (canViewParticipants) setActiveTab('participants');
+      else if (canManageVip) setActiveTab('vip');
+    } else if ((activeTab === 'feedbacks' || activeTab === 'suspicious') && !canManageRegAndAppeals) {
+      if (canViewParticipants) setActiveTab('participants');
+      else if (canManageVip) setActiveTab('vip');
+    }
+  }, [
+    loadingPerms,
+    permOverview,
+    activeTab,
+    canViewParticipants,
+    canManageVip,
+    canViewPermissionsTab,
+    canManageRegAndAppeals,
+  ]);
+
   async function handleExportExcel() {
     if (!eventId) return;
     setExportingExcel(true);
     try {
-      const safeTitle = (summary?.eventTitle || 'SuKien').slice(0, 30);
+      const safeTitle = (summary?.eventTitle || permOverview?.eventTitle || 'SuKien').slice(0, 30);
       await drlApi.downloadEventExcel(eventId, `DRL_${safeTitle}.xlsx`);
-      toast.success('Đã tải xuống file Excel điểm rèn luyện.');
+      toast.success('Đã tải xuống tệp Excel ĐRL (kèm trang tính Đại biểu & Khách VIP).');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Không xuất được Excel ĐRL.');
     } finally {
@@ -115,7 +205,10 @@ export function EventRegistrationsPage() {
   }
 
   const loadRegistrations = useCallback(async () => {
-    if (!eventId) return;
+    if (!eventId || loadingPerms || !canViewParticipants) {
+      if (!loadingPerms) setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const data = await registrationsApi.getEventRegistrations(
@@ -123,19 +216,25 @@ export function EventRegistrationsPage() {
         debouncedSearch.trim() || undefined
       );
       setSummary(data);
+      if (data.vipCapacity != null) {
+        setVipStats({
+          vipCapacity: data.vipCapacity,
+          occupiedVipCount: data.vipOccupiedCount ?? 0,
+        });
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Không tải được danh sách.');
     } finally {
       setLoading(false);
     }
-  }, [eventId, debouncedSearch]);
+  }, [eventId, debouncedSearch, loadingPerms, canViewParticipants]);
 
   useEffect(() => {
     void loadRegistrations();
   }, [loadRegistrations]);
 
   const loadAnalytics = useCallback(async () => {
-    if (!eventId) return;
+    if (!eventId || !canManageRegAndAppeals) return;
     setLoadingAnalytics(true);
     try {
       setAnalytics(await certificatesApi.getEventFeedbackAnalytics(eventId));
@@ -144,10 +243,10 @@ export function EventRegistrationsPage() {
     } finally {
       setLoadingAnalytics(false);
     }
-  }, [eventId]);
+  }, [eventId, canManageRegAndAppeals]);
 
   const loadSuspiciousLogs = useCallback(async () => {
-    if (!eventId) return;
+    if (!eventId || loadingPerms || !canManageRegAndAppeals) return;
     setLoadingSuspicious(true);
     try {
       setSuspiciousLogs(await checkInApi.getSuspiciousCheckIns(eventId));
@@ -156,17 +255,59 @@ export function EventRegistrationsPage() {
     } finally {
       setLoadingSuspicious(false);
     }
-  }, [eventId]);
+  }, [eventId, loadingPerms, canManageRegAndAppeals]);
 
   useEffect(() => {
     void loadSuspiciousLogs();
   }, [loadSuspiciousLogs]);
 
   useEffect(() => {
-    if (activeTab === 'feedbacks' && !analytics && !loadingAnalytics) {
+    if (activeTab === 'feedbacks' && !analytics && !loadingAnalytics && canManageRegAndAppeals) {
       void loadAnalytics();
     }
-  }, [activeTab, analytics, loadingAnalytics, loadAnalytics]);
+  }, [activeTab, analytics, loadingAnalytics, loadAnalytics, canManageRegAndAppeals]);
+
+  function openUpgradeModal(participant: EventParticipantItem) {
+    setUpgradeTarget(participant);
+    setUpgradeSeatLabel(participant.seatLabel || 'VIP-SV01');
+  }
+
+  async function handleConfirmUpgradeVip(e: FormEvent) {
+    e.preventDefault();
+    if (!upgradeTarget) return;
+    setUpdatingTierId(upgradeTarget.registrationId);
+    try {
+      await vipGuestsApi.updateRegistrationTier(upgradeTarget.registrationId, {
+        tier: 'Vip',
+        seatLabel: upgradeSeatLabel.trim() || 'VIP-SV',
+      });
+      toast.success(
+        `Đã nâng hạng vé của ${upgradeTarget.fullName} lên ★ VIP (${upgradeSeatLabel.trim() || 'VIP-SV'}).`
+      );
+      setUpgradeTarget(null);
+      await loadRegistrations();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nâng hạng VIP thất bại.');
+    } finally {
+      setUpdatingTierId(null);
+    }
+  }
+
+  async function handleDowngradeStandard(participant: EventParticipantItem) {
+    setUpdatingTierId(participant.registrationId);
+    try {
+      await vipGuestsApi.updateRegistrationTier(participant.registrationId, {
+        tier: 'Standard',
+        seatLabel: null,
+      });
+      toast.success(`Đã chuyển vé của ${participant.fullName} về hạng Phổ thông.`);
+      await loadRegistrations();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Không thể chuyển về hạng Phổ thông.');
+    } finally {
+      setUpdatingTierId(null);
+    }
+  }
 
   const filteredParticipants = useMemo(() => {
     if (!summary) return [];
@@ -183,134 +324,189 @@ export function EventRegistrationsPage() {
   }, [analytics, starFilter]);
 
   const hasFilters = Boolean(search || statusFilter !== 'ALL');
+  const displayTitle = summary?.eventTitle || permOverview?.eventTitle || '';
+  const displayedVipOccupied = vipStats?.occupiedVipCount ?? summary?.vipOccupiedCount ?? 0;
+  const displayedVipCapacity = vipStats?.vipCapacity ?? summary?.vipCapacity ?? 0;
 
   return (
     <div className="space-y-5">
-      {/* Contextual Back Link + Event Header + Primary/Secondary Ops Actions */}
+      {/* Contextual Back Link + Event Header + Permission-Gated Primary/Secondary Actions */}
       <div className="space-y-3">
         <Link
-          to={`${routePrefix}/events`}
+          to={backPath}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6B615A] transition-colors hover:text-[#E05A10] dark:text-[#A89E96] dark:hover:text-[#FF944D]"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Quay lại danh sách sự kiện</span>
+          <span>{isScopedRoute ? 'Quay lại Sự kiện được phân quyền' : 'Quay lại danh sách sự kiện'}</span>
         </Link>
 
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-xl font-bold text-[#181512] dark:text-white">
-              Quản lý Sự kiện {summary ? `— ${summary.eventTitle}` : ''}
+              Quản lý Sự kiện {displayTitle ? `— ${displayTitle}` : ''}
             </h1>
             <p className="mt-0.5 text-sm text-[#7A7068] dark:text-[#9C9289]">
-              Theo dõi danh sách sinh viên tham dự, phân tích khảo sát sau sự kiện và cảnh báo chống điểm danh hộ.
+              Trung tâm điều hành tập trung: Danh sách sinh viên, Khách VIP & Đại biểu, Phân quyền cô lập theo sự kiện, Khảo sát và Chống điểm danh hộ.
             </p>
           </div>
 
           {eventId && (
             <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={exportingExcel}
-                onClick={() => void handleExportExcel()}
-              >
-                <Download className="h-4 w-4" aria-hidden="true" />
-                {exportingExcel ? 'Đang xuất...' : 'Xuất Excel ĐRL'}
-              </Button>
-              <Link to={`${routePrefix}/events/${eventId}/live-qr`}>
-                <Button size="sm">
-                  <QrCode className="h-4 w-4" aria-hidden="true" />
-                  Màn hình Chiếu QR động
+              {canManageRegAndAppeals && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={exportingExcel}
+                  onClick={() => void handleExportExcel()}
+                >
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                  {exportingExcel ? 'Đang xuất...' : 'Xuất Excel ĐRL'}
                 </Button>
-              </Link>
+              )}
+              {canProjectLiveQr && (
+                <Link to={liveQrPath}>
+                  <Button size="sm">
+                    <QrCode className="h-4 w-4" aria-hidden="true" />
+                    Màn hình Chiếu QR động
+                  </Button>
+                </Link>
+              )}
             </div>
           )}
         </div>
       </div>
 
-      {/* 3 Management Tabs */}
+      {/* Dynamic Permission-Aware Management Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-[#EFEAE4] pb-2 dark:border-[#2B2623]">
-        <button
-          type="button"
-          onClick={() => setActiveTab('participants')}
-          className={cn(
-            'inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors',
-            activeTab === 'participants'
-              ? 'bg-brand-600 text-white'
-              : 'text-[#5C534D] hover:bg-[#F3EFEA] dark:text-[#C7BEB6] dark:hover:bg-[#272320]'
-          )}
-        >
-          <Users className="h-4 w-4" />
-          Danh sách Tham dự
-        </button>
+        {canViewParticipants && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('participants')}
+            className={cn(
+              'inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors',
+              activeTab === 'participants'
+                ? 'bg-brand-600 text-white'
+                : 'text-[#5C534D] hover:bg-[#F3EFEA] dark:text-[#C7BEB6] dark:hover:bg-[#272320]'
+            )}
+          >
+            <Users className="h-4 w-4" aria-hidden="true" />
+            Danh sách Tham dự
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('feedbacks')}
-          className={cn(
-            'inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors',
-            activeTab === 'feedbacks'
-              ? 'bg-brand-600 text-white'
-              : 'text-[#5C534D] hover:bg-[#F3EFEA] dark:text-[#C7BEB6] dark:hover:bg-[#272320]'
-          )}
-        >
-          <BarChart3 className="h-4 w-4" />
-          Khảo sát & Đánh giá
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('suspicious');
-            void loadSuspiciousLogs();
-          }}
-          className={cn(
-            'inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors',
-            activeTab === 'suspicious'
-              ? 'bg-rose-600 text-white'
-              : 'text-[#5C534D] hover:bg-[#F3EFEA] dark:text-[#C7BEB6] dark:hover:bg-[#272320]'
-          )}
-        >
-          <ShieldAlert className="h-4 w-4" />
-          Cảnh báo Gian lận
-          {suspiciousLogs.length > 0 && (
+        {canManageVip && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('vip')}
+            className={cn(
+              'inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors',
+              activeTab === 'vip'
+                ? 'bg-amber-600 text-white'
+                : 'text-[#5C534D] hover:bg-amber-50 hover:text-amber-900 dark:text-[#C7BEB6] dark:hover:bg-amber-500/15 dark:hover:text-amber-200'
+            )}
+          >
+            <Crown className="h-4 w-4" aria-hidden="true" />
+            ★ Khách VIP & Đại biểu
             <span
               className={cn(
-                'rounded-full px-1.5 py-0.5 text-[11px] font-bold',
-                activeTab === 'suspicious' ? 'bg-white text-rose-700' : 'bg-rose-600 text-white'
+                'rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums',
+                activeTab === 'vip'
+                  ? 'bg-white/25 text-white'
+                  : 'bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200'
               )}
             >
-              {suspiciousLogs.length}
+              {displayedVipOccupied}/{displayedVipCapacity}
             </span>
-          )}
-        </button>
+          </button>
+        )}
+
+        {canViewPermissionsTab && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('permissions')}
+            className={cn(
+              'inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors',
+              activeTab === 'permissions'
+                ? 'bg-[#181512] text-white dark:bg-[#F36F21]'
+                : 'text-[#5C534D] hover:bg-[#F3EFEA] dark:text-[#C7BEB6] dark:hover:bg-[#272320]'
+            )}
+          >
+            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+            Phân quyền Sự kiện
+          </button>
+        )}
+
+        {canManageRegAndAppeals && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('feedbacks')}
+            className={cn(
+              'inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors',
+              activeTab === 'feedbacks'
+                ? 'bg-brand-600 text-white'
+                : 'text-[#5C534D] hover:bg-[#F3EFEA] dark:text-[#C7BEB6] dark:hover:bg-[#272320]'
+            )}
+          >
+            <BarChart3 className="h-4 w-4" aria-hidden="true" />
+            Khảo sát & Đánh giá
+          </button>
+        )}
+
+        {canManageRegAndAppeals && (
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('suspicious');
+              void loadSuspiciousLogs();
+            }}
+            className={cn(
+              'inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors',
+              activeTab === 'suspicious'
+                ? 'bg-rose-600 text-white'
+                : 'text-[#5C534D] hover:bg-[#F3EFEA] dark:text-[#C7BEB6] dark:hover:bg-[#272320]'
+            )}
+          >
+            <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+            Cảnh báo Gian lận
+            {suspiciousLogs.length > 0 && (
+              <span
+                className={cn(
+                  'rounded-full px-1.5 py-0.5 text-[11px] font-bold',
+                  activeTab === 'suspicious' ? 'bg-white text-rose-700' : 'bg-rose-600 text-white'
+                )}
+              >
+                {suspiciousLogs.length}
+              </span>
+            )}
+          </button>
+        )}
       </div>
 
       {/* TAB 1: PARTICIPANTS */}
-      {activeTab === 'participants' && (
+      {activeTab === 'participants' && canViewParticipants && (
         <div className="space-y-4">
           {summary && (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
               <Card className="p-3.5">
-                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Sức chứa</p>
+                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Sức chứa SV</p>
                 <p className="mt-1 text-xl font-bold text-[#181512] dark:text-[#FAF6F3]">
                   {summary.maxCapacity}
                 </p>
               </Card>
               <Card className="p-3.5">
-                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Chính thức (Confirmed)</p>
+                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Chính thức</p>
                 <p className="mt-1 text-xl font-bold text-emerald-600">{summary.confirmedCount}</p>
               </Card>
               <Card className="p-3.5">
-                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Danh sách chờ (Waitlisted)</p>
+                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Danh sách chờ</p>
                 <p className="mt-1 text-xl font-bold text-amber-600">{summary.waitlistedCount}</p>
               </Card>
               <Card className="p-3.5">
-                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Đã tham dự (Attended)</p>
+                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Đã tham dự</p>
                 <p className="mt-1 text-xl font-bold text-brand-600">{summary.attendedCount}</p>
               </Card>
               <Card className="p-3.5">
-                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Vắng mặt (No-Show)</p>
+                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Vắng mặt</p>
                 <p className="mt-1 text-xl font-bold text-rose-600">{summary.noShowCount}</p>
               </Card>
             </div>
@@ -364,7 +560,7 @@ export function EventRegistrationsPage() {
           </Card>
 
           {loading ? (
-            <SkeletonRow variant="table" columns={5} count={5} />
+            <SkeletonRow variant="table" columns={canManageVip ? 7 : 6} count={5} />
           ) : !summary || filteredParticipants.length === 0 ? (
             <Card className="text-center text-sm text-[#7A7068] dark:text-[#9C9289]">
               <Users className="mx-auto mb-2 h-6 w-6 text-[#8A8078] dark:text-[#8E847C]" />
@@ -378,34 +574,83 @@ export function EventRegistrationsPage() {
                     <th className="px-4 py-3">MSSV</th>
                     <th className="px-4 py-3">Họ tên / Khoa</th>
                     <th className="px-4 py-3">Mã vé</th>
+                    <th className="px-4 py-3">Hạng vé</th>
                     <th className="px-4 py-3">Trạng thái</th>
-                    <th className="px-4 py-3">Check-in / Check-out</th>
+                    <th className="px-4 py-3">Điểm danh vào / ra</th>
+                    {canManageVip && <th className="px-4 py-3 text-right">Hạng VIP</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EFEAE4] dark:divide-[#2B2623]">
-                  {filteredParticipants.map((p) => (
-                    <tr key={p.registrationId} className="hover:bg-[#FAF7F4] dark:hover:bg-[#221F1C]">
-                      <td className="px-4 py-3 font-mono text-xs font-semibold text-[#181512] dark:text-white">
-                        {p.studentCode || '—'}
-                      </td>
-                      <td className="px-4 py-3">
-                        <p className="font-medium text-[#181512] dark:text-white">{p.fullName}</p>
-                        <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">
-                          {p.facultyName || p.email}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs text-[#5C534D] dark:text-[#C7BEB6]">
-                        {p.ticketCode || '—'}
-                      </td>
-                      <td className="px-4 py-3">
-                        <Badge tone={statusTone[p.status]}>{statusLabel[p.status]}</Badge>
-                      </td>
-                      <td className="px-4 py-3 text-xs text-[#5C534D] dark:text-[#C7BEB6]">
-                        {p.checkInTime ? formatDateTime(p.checkInTime) : 'Chưa check-in'}
-                        {p.checkOutTime ? ` → ${formatDateTime(p.checkOutTime)}` : ''}
-                      </td>
-                    </tr>
-                  ))}
+                  {filteredParticipants.map((p) => {
+                    const isVip = p.tier === 'Vip';
+                    const canToggleTier = p.status === 'Confirmed' || p.status === 'Attended';
+                    const isBusy = updatingTierId === p.registrationId;
+                    return (
+                      <tr key={p.registrationId} className="hover:bg-[#FAF7F4] dark:hover:bg-[#221F1C]">
+                        <td className="px-4 py-3 font-mono text-xs font-semibold text-[#181512] dark:text-white">
+                          {p.studentCode || '—'}
+                        </td>
+                        <td className="px-4 py-3">
+                          <p className="font-medium text-[#181512] dark:text-white">{p.fullName}</p>
+                          <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">
+                            {p.facultyName || p.email}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs text-[#5C534D] dark:text-[#C7BEB6]">
+                          {p.ticketCode || '—'}
+                        </td>
+                        <td className="px-4 py-3">
+                          {isVip ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-extrabold text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">
+                              <Crown className="h-3 w-3" aria-hidden="true" />
+                              ★ VIP{p.seatLabel ? ` · ${p.seatLabel}` : ''}
+                            </span>
+                          ) : (
+                            <Badge tone="neutral">Phổ thông</Badge>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <Badge tone={statusTone[p.status]}>{statusLabel[p.status]}</Badge>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-[#5C534D] dark:text-[#C7BEB6]">
+                          {p.checkInTime ? formatDateTime(p.checkInTime) : 'Chưa điểm danh'}
+                          {p.checkOutTime ? ` → ${formatDateTime(p.checkOutTime)}` : ''}
+                        </td>
+                        {canManageVip && (
+                          <td className="px-4 py-3 text-right">
+                            {canToggleTier ? (
+                              isVip ? (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={isBusy}
+                                  onClick={() => void handleDowngradeStandard(p)}
+                                >
+                                  <ArrowDownCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Hạ về Thường
+                                </Button>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={isBusy}
+                                  onClick={() => openUpgradeModal(p)}
+                                  className="border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200"
+                                >
+                                  <Crown className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
+                                  ★ Nâng VIP
+                                </Button>
+                              )
+                            ) : (
+                              <span className="text-xs text-[#8A8078]">—</span>
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </Card>
@@ -413,8 +658,18 @@ export function EventRegistrationsPage() {
         </div>
       )}
 
-      {/* TAB 2: FEEDBACK ANALYTICS */}
-      {activeTab === 'feedbacks' && (
+      {/* TAB 2: VIP GUESTS & INVITATIONS */}
+      {activeTab === 'vip' && canManageVip && eventId && (
+        <EventVipGuestsTab eventId={eventId} onStatsChanged={setVipStats} />
+      )}
+
+      {/* TAB 3: PER-EVENT SCOPED PERMISSIONS */}
+      {activeTab === 'permissions' && canViewPermissionsTab && eventId && (
+        <EventPermissionsTab eventId={eventId} onPermissionsChanged={setPermOverview} />
+      )}
+
+      {/* TAB 4: FEEDBACK ANALYTICS */}
+      {activeTab === 'feedbacks' && canManageRegAndAppeals && (
         <div className="space-y-5">
           {loadingAnalytics ? (
             <Spinner label="Đang tổng hợp phân tích khảo sát..." />
@@ -591,8 +846,8 @@ export function EventRegistrationsPage() {
         </div>
       )}
 
-      {/* TAB 3: SUSPICIOUS CHECK-IN ALERTS */}
-      {activeTab === 'suspicious' && (
+      {/* TAB 5: SUSPICIOUS CHECK-IN ALERTS */}
+      {activeTab === 'suspicious' && canManageRegAndAppeals && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Card className="border-rose-200 bg-rose-50/50 p-4 dark:border-rose-900/50 dark:bg-rose-950/30">
@@ -654,7 +909,7 @@ export function EventRegistrationsPage() {
                   <div className="flex flex-wrap gap-3 text-[11px] text-[#7A7068] dark:text-[#9C9289]">
                     {log.deviceFingerprintHash && (
                       <span className="font-mono">
-                        DeviceHash: {log.deviceFingerprintHash.slice(0, 14)}…
+                        Mã thiết bị: {log.deviceFingerprintHash.slice(0, 14)}…
                       </span>
                     )}
                     {log.distanceMeters != null && <span>Khoảng cách: {log.distanceMeters}m</span>}
@@ -666,6 +921,88 @@ export function EventRegistrationsPage() {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Upgrade Student Registration to VIP Modal */}
+      {upgradeTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#11100E]/65 p-4"
+          onClick={() => {
+            if (!updatingTierId) setUpgradeTarget(null);
+          }}
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-label="Nâng hạng vé VIP cho sinh viên"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleConfirmUpgradeVip}
+            className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl dark:border dark:border-[#2B2623] dark:bg-[#1B1917]"
+          >
+            <div className="flex items-center justify-between border-b border-[#EFEAE4] pb-3 dark:border-[#2B2623]">
+              <h3 className="flex items-center gap-2 text-base font-bold text-[#181512] dark:text-[#FAF6F3]">
+                <Crown className="h-5 w-5 text-amber-500" aria-hidden="true" />
+                Nâng hạng vé VIP cho Sinh viên
+              </h3>
+              <button
+                type="button"
+                disabled={Boolean(updatingTierId)}
+                onClick={() => setUpgradeTarget(null)}
+                aria-label="Đóng"
+                className="cursor-pointer rounded-lg p-1 text-[#7A7068] hover:bg-[#F3EFEA]"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-[#FAF7F4] p-3 text-xs dark:bg-[#211E1B]">
+              <p className="font-bold text-[#181512] dark:text-[#FAF6F3]">
+                {upgradeTarget.fullName}{' '}
+                {upgradeTarget.studentCode ? `(${upgradeTarget.studentCode})` : ''}
+              </p>
+              <p className="mt-0.5 text-[#7A7068] dark:text-[#9C9289]">
+                Mã vé: <span className="font-mono font-semibold">{upgradeTarget.ticketCode}</span>
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="upgrade-vip-seat-input"
+                className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]"
+              >
+                Vị trí ghế ưu tiên VIP *
+              </label>
+              <input
+                id="upgrade-vip-seat-input"
+                type="text"
+                required
+                maxLength={50}
+                value={upgradeSeatLabel}
+                onChange={(e) => setUpgradeSeatLabel(e.target.value)}
+                placeholder="VD: VIP-SV01 hoặc Hàng A-05"
+                className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 font-mono text-sm font-bold text-[#181512] focus:border-amber-500 focus:outline-none dark:border-amber-500/40 dark:bg-[#161412] dark:text-[#FAF6F3]"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={Boolean(updatingTierId)}
+                onClick={() => setUpgradeTarget(null)}
+              >
+                Hủy
+              </Button>
+              <Button
+                type="submit"
+                disabled={Boolean(updatingTierId)}
+                className="bg-amber-600 text-white hover:bg-amber-700"
+              >
+                {updatingTierId ? 'Đang lưu...' : 'Xác nhận Nâng VIP'}
+              </Button>
+            </div>
+          </form>
         </div>
       )}
     </div>

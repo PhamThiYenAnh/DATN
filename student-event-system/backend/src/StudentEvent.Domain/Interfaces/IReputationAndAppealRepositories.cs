@@ -37,5 +37,6 @@ public interface IAbsenceAppealRepository : IRepository<AbsenceAppeal>
         AppealStatus? status,
         Guid? eventId,
         Guid? restrictToManagerUserId = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IReadOnlyCollection<Guid>? allowedEventIds = null);
 }

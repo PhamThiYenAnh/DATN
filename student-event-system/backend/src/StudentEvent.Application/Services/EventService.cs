@@ -34,6 +34,8 @@ public class EventService : IEventService
     private readonly IValidator<AssignEventScannersRequest> _assignScannersValidator;
     private readonly IFacultyFollowerRepository? _followerRepository;
     private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly IEventPermissionService? _permissionService;
+    private readonly IEventVipGuestRepository? _vipGuestRepository;
 
     public EventService(
         IEventRepository eventRepository,
@@ -56,7 +58,9 @@ public class EventService : IEventService
         IValidator<AssignEventManagerRequest> assignManagerValidator,
         IValidator<AssignEventScannersRequest> assignScannersValidator,
         IFacultyFollowerRepository? followerRepository = null,
-        IRealtimeNotifier? realtimeNotifier = null)
+        IRealtimeNotifier? realtimeNotifier = null,
+        IEventPermissionService? permissionService = null,
+        IEventVipGuestRepository? vipGuestRepository = null)
     {
         _eventRepository = eventRepository;
         _approvalLogRepository = approvalLogRepository;
@@ -79,6 +83,8 @@ public class EventService : IEventService
         _assignScannersValidator = assignScannersValidator;
         _followerRepository = followerRepository;
         _realtimeNotifier = realtimeNotifier ?? NoOpRealtimeNotifier.Instance;
+        _permissionService = permissionService;
+        _vipGuestRepository = vipGuestRepository;
     }
 
     public async Task<PagedResult<EventSummaryDto>> GetEventsAsync(
@@ -137,13 +143,15 @@ public class EventService : IEventService
             restrictManagerId,
             cancellationToken);
 
+        var vipCounts = await GetVipOccupiedMapAsync(items.Select(e => e.Id).ToList(), cancellationToken);
+
         return new PagedResult<EventSummaryDto>
         {
             Items = items.Select(e =>
             {
                 var hideInternal = isPublicCaller ||
                     (currentUserRole == UserRole.EventManager && e.ManagerUserId != currentUserId);
-                return MapSummary(e, hideInternal);
+                return MapSummary(e, hideInternal, vipCounts.GetValueOrDefault(e.Id, 0));
             }).ToList(),
             TotalCount = totalCount,
             PageNumber = page,
@@ -161,38 +169,17 @@ public class EventService : IEventService
             ?? throw new NotFoundException($"Không tìm thấy sự kiện với mã '{id}'.", "EVENT_NOT_FOUND");
 
         var isPublicStatus = ev.Status is EventStatus.Approved or EventStatus.Completed;
-        var isPublicCaller = currentUserRole is null or UserRole.Student or UserRole.TicketScanner;
-        bool hideInternalFields;
+        var myEffectivePerms = await GetEffectivePermissionsOrDefaultAsync(ev, currentUserId, currentUserRole, cancellationToken);
+        var hasScopedAccess = myEffectivePerms != EventPermission.None ||
+                              (currentUserRole == UserRole.Admin) ||
+                              (currentUserRole == UserRole.EventManager && currentUserId.HasValue && ev.ManagerUserId == currentUserId.Value);
 
-        if (isPublicCaller)
+        if (!isPublicStatus && !hasScopedAccess)
         {
-            if (!isPublicStatus)
-            {
-                throw new NotFoundException($"Không tìm thấy sự kiện với mã '{id}'.", "EVENT_NOT_FOUND");
-            }
-
-            hideInternalFields = true;
+            throw new NotFoundException($"Không tìm thấy sự kiện với mã '{id}'.", "EVENT_NOT_FOUND");
         }
-        else if (currentUserRole == UserRole.EventManager)
-        {
-            var ownsEvent = currentUserId.HasValue && await EventOwnershipHelper.CanManageEventAsync(
-                ev,
-                currentUserId.Value,
-                UserRole.EventManager,
-                _userRepository,
-                cancellationToken);
 
-            if (!isPublicStatus && !ownsEvent)
-            {
-                throw new NotFoundException($"Không tìm thấy sự kiện với mã '{id}'.", "EVENT_NOT_FOUND");
-            }
-
-            hideInternalFields = !ownsEvent;
-        }
-        else
-        {
-            hideInternalFields = false;
-        }
+        var hideInternalFields = !hasScopedAccess;
 
         Registration? myReg = null;
         if (currentUserId.HasValue && currentUserRole == UserRole.Student)
@@ -230,7 +217,9 @@ public class EventService : IEventService
             }
         }
 
-        return MapDetail(ev, myReg, hideInternalFields, approvalLogs, scheduleConflictWarnings);
+        var vipOccupied = await GetVipOccupiedCountAsync(ev.Id, cancellationToken);
+        var effectiveNames = currentUserId.HasValue ? EventPermissionCatalog.ToNames(myEffectivePerms) : null;
+        return MapDetail(ev, myReg, hideInternalFields, approvalLogs, scheduleConflictWarnings, vipOccupied, effectiveNames);
     }
 
     public async Task<EventDetailDto> CreateEventAsync(
@@ -351,6 +340,8 @@ public class EventService : IEventService
             CheckInRadiusMeters = request.CheckInRadiusMeters,
             MaxCapacity = request.MaxCapacity,
             RegisteredCount = 0,
+            VipCapacity = request.VipCapacity,
+            ManagerPermissions = EventPermission.AllManagerDefault,
             DrlPoints = request.DrlPoints,
             Status = initialStatus,
             RequireCheckOut = request.RequireCheckOut,
@@ -436,7 +427,8 @@ public class EventService : IEventService
         await PushRealtimeNotificationsAsync(notificationsToPush, cancellationToken);
 
         var loaded = await _eventRepository.GetByIdWithDetailsAsync(ev.Id, cancellationToken) ?? ev;
-        return MapDetail(loaded, null, hideInternalFields: false);
+        var perms = await GetEffectivePermissionsOrDefaultAsync(loaded, creatorUserId, creatorRole, cancellationToken);
+        return MapDetail(loaded, null, hideInternalFields: false, vipOccupiedCount: 0, myEffectivePermissions: EventPermissionCatalog.ToNames(perms));
     }
 
     public async Task<EventDetailDto> UpdateEventAsync(
@@ -453,12 +445,12 @@ public class EventService : IEventService
             var ev = await _eventRepository.GetByIdForUpdateAsync(eventId, ct)
                 ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
 
-            await EventOwnershipHelper.EnsureCanManageEventAsync(
+            await EnsureEventPermissionAsync(
                 ev,
                 actorUserId,
                 actorRole,
-                _userRepository,
-                "Bạn không có quyền chỉnh sửa sự kiện thuộc Chủ nhiệm khác.",
+                EventPermission.EditEvent,
+                "Bạn không có quyền chỉnh sửa sự kiện này.",
                 "FORBIDDEN_EVENT",
                 ct);
 
@@ -474,6 +466,19 @@ public class EventService : IEventService
                 throw new ConflictException(
                     $"Sức chứa mới ({request.MaxCapacity}) không thể nhỏ hơn số sinh viên đã đăng ký ({ev.RegisteredCount}).",
                     "CAPACITY_BELOW_REGISTERED");
+            }
+
+            var currentExternalVip = _vipGuestRepository is not null
+                ? await _vipGuestRepository.CountActiveByEventIdAsync(ev.Id, ct)
+                : 0;
+            var currentStudentVip = await _registrationRepository.CountActiveVipByEventIdAsync(ev.Id, ct);
+            var currentOccupiedVip = currentExternalVip + currentStudentVip;
+            if ((request.VipCapacity > 0 && request.VipCapacity < currentOccupiedVip) ||
+                (request.VipCapacity == 0 && currentExternalVip > 0))
+            {
+                throw new ConflictException(
+                    $"Quỹ ghế Khách VIP mới ({request.VipCapacity}) không thể nhỏ hơn số ghế VIP đang được sử dụng ({currentOccupiedVip}).",
+                    "VIP_CAPACITY_BELOW_OCCUPIED");
             }
 
             var drlCategory = await _drlCategoryRepository.GetByIdAsync(request.DrlCategoryId, ct)
@@ -590,6 +595,7 @@ public class EventService : IEventService
             ev.Longitude = request.Longitude;
             ev.CheckInRadiusMeters = request.CheckInRadiusMeters;
             ev.MaxCapacity = request.MaxCapacity;
+            ev.VipCapacity = request.VipCapacity;
             ev.DrlPoints = request.DrlPoints;
             ev.RequireCheckOut = request.RequireCheckOut;
             ev.DrlCategoryId = request.DrlCategoryId;
@@ -668,7 +674,9 @@ public class EventService : IEventService
         }
 
         var loaded = await _eventRepository.GetByIdWithDetailsAsync(updatedEvent.Id, cancellationToken) ?? updatedEvent;
-        return MapDetail(loaded, null, hideInternalFields: false);
+        var vipOccupied = await GetVipOccupiedCountAsync(loaded.Id, cancellationToken);
+        var myPerms = await GetEffectivePermissionsOrDefaultAsync(loaded, actorUserId, actorRole, cancellationToken);
+        return MapDetail(loaded, null, hideInternalFields: false, vipOccupiedCount: vipOccupied, myEffectivePermissions: EventPermissionCatalog.ToNames(myPerms));
     }
 
     public async Task<EventDetailDto> SubmitEventAsync(
@@ -680,12 +688,12 @@ public class EventService : IEventService
         var ev = await _eventRepository.GetByIdAsync(eventId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
 
-        await EventOwnershipHelper.EnsureCanManageEventAsync(
+        await EnsureEventPermissionAsync(
             ev,
             actorUserId,
             actorRole,
-            _userRepository,
-            "Bạn không có quyền gửi duyệt sự kiện thuộc Chủ nhiệm khác.",
+            EventPermission.EditEvent,
+            "Bạn không có quyền gửi duyệt sự kiện này.",
             "FORBIDDEN_EVENT",
             cancellationToken);
 
@@ -731,7 +739,9 @@ public class EventService : IEventService
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         var loaded = await _eventRepository.GetByIdWithDetailsAsync(ev.Id, cancellationToken) ?? ev;
-        return MapDetail(loaded, null, hideInternalFields: false);
+        var vipOccupied = await GetVipOccupiedCountAsync(loaded.Id, cancellationToken);
+        var perms = await GetEffectivePermissionsOrDefaultAsync(loaded, actorUserId, actorRole, cancellationToken);
+        return MapDetail(loaded, null, hideInternalFields: false, vipOccupiedCount: vipOccupied, myEffectivePermissions: EventPermissionCatalog.ToNames(perms));
     }
 
     public async Task<EventDetailDto> CancelEventAsync(
@@ -750,12 +760,12 @@ public class EventService : IEventService
             var ev = await _eventRepository.GetByIdForUpdateAsync(eventId, ct)
                 ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
 
-            await EventOwnershipHelper.EnsureCanManageEventAsync(
+            await EnsureEventPermissionAsync(
                 ev,
                 actorUserId,
                 actorRole,
-                _userRepository,
-                "Bạn không có quyền hủy sự kiện thuộc Chủ nhiệm khác.",
+                EventPermission.EditEvent,
+                "Bạn không có quyền hủy sự kiện này.",
                 "FORBIDDEN_EVENT",
                 ct);
 
@@ -837,12 +847,23 @@ public class EventService : IEventService
         UserRole actorRole,
         CancellationToken cancellationToken = default)
     {
+        var isAdmin = actorRole == UserRole.Admin;
         var events = await _eventRepository.GetManagedEventsAsync(
             actorUserId,
-            includeAllForAdmin: actorRole == UserRole.Admin,
+            includeAllForAdmin: isAdmin,
             cancellationToken);
 
-        return events.Select(e => MapSummary(e, hideInternalFields: false)).ToList();
+        var vipCounts = await GetVipOccupiedMapAsync(events.Select(e => e.Id).ToList(), cancellationToken);
+
+        return events.Select(e =>
+        {
+            var effective = ComputeInlineEffectivePermissions(e, actorUserId, actorRole);
+            return MapSummary(
+                e,
+                hideInternalFields: false,
+                vipOccupiedCount: vipCounts.GetValueOrDefault(e.Id, 0),
+                myEffectivePermissions: EventPermissionCatalog.ToNames(effective));
+        }).ToList();
     }
 
     public async Task<IReadOnlyList<EventSummaryDto>> GetScannerAssignedEventsAsync(
@@ -850,17 +871,38 @@ public class EventService : IEventService
         UserRole actorRole,
         CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<Event> events = actorRole switch
+        IReadOnlyList<Event> events;
+        if (actorRole == UserRole.Admin)
         {
-            UserRole.Admin => await _eventRepository.GetManagedEventsAsync(actorUserId, includeAllForAdmin: true, cancellationToken),
-            UserRole.EventManager => await _eventRepository.GetManagedEventsAsync(actorUserId, includeAllForAdmin: false, cancellationToken),
-            UserRole.TicketScanner => await _eventRepository.GetAssignedForScannerAsync(actorUserId, cancellationToken),
-            _ => Array.Empty<Event>()
-        };
+            events = await _eventRepository.GetManagedEventsAsync(actorUserId, includeAllForAdmin: true, cancellationToken);
+        }
+        else
+        {
+            var assigned = await _eventRepository.GetAssignedForScannerAsync(actorUserId, cancellationToken);
+            var managed = await _eventRepository.GetManagedEventsAsync(actorUserId, includeAllForAdmin: false, cancellationToken);
+            var combined = new Dictionary<Guid, Event>();
+            foreach (var ev in assigned)
+            {
+                combined[ev.Id] = ev;
+            }
+            foreach (var ev in managed)
+            {
+                var perms = ComputeInlineEffectivePermissions(ev, actorUserId, actorRole);
+                if ((perms & EventPermission.OperateScanner) == EventPermission.OperateScanner)
+                {
+                    combined[ev.Id] = ev;
+                }
+            }
+            events = combined.Values.OrderBy(e => e.StartTime).ToList();
+        }
 
-        return events
+        var visible = events
             .Where(e => e.Status is EventStatus.Approved or EventStatus.Completed)
-            .Select(e => MapSummary(e, hideInternalFields: true))
+            .ToList();
+        var vipCounts = await GetVipOccupiedMapAsync(visible.Select(e => e.Id).ToList(), cancellationToken);
+
+        return visible
+            .Select(e => MapSummary(e, hideInternalFields: true, vipOccupiedCount: vipCounts.GetValueOrDefault(e.Id, 0)))
             .ToList();
     }
 
@@ -1004,7 +1046,9 @@ public class EventService : IEventService
         await PushRealtimeNotificationsAsync(new[] { rejectNotif }, cancellationToken);
 
         var loaded = await _eventRepository.GetByIdWithDetailsAsync(ev.Id, cancellationToken) ?? ev;
-        return MapDetail(loaded, null, hideInternalFields: false);
+        var vipOccupied = await GetVipOccupiedCountAsync(loaded.Id, cancellationToken);
+        var perms = await GetEffectivePermissionsOrDefaultAsync(loaded, adminUserId, UserRole.Admin, cancellationToken);
+        return MapDetail(loaded, null, hideInternalFields: false, vipOccupiedCount: vipOccupied, myEffectivePermissions: EventPermissionCatalog.ToNames(perms));
     }
 
     public async Task<EventDetailDto> AssignManagerAsync(
@@ -1061,7 +1105,9 @@ public class EventService : IEventService
         }
 
         var loaded = await _eventRepository.GetByIdWithDetailsAsync(ev.Id, cancellationToken) ?? ev;
-        return MapDetail(loaded, null, hideInternalFields: false);
+        var vipOccupied = await GetVipOccupiedCountAsync(loaded.Id, cancellationToken);
+        var perms = await GetEffectivePermissionsOrDefaultAsync(loaded, adminUserId, UserRole.Admin, cancellationToken);
+        return MapDetail(loaded, null, hideInternalFields: false, vipOccupiedCount: vipOccupied, myEffectivePermissions: EventPermissionCatalog.ToNames(perms));
     }
 
     public async Task<EventDetailDto> AssignScannersAsync(
@@ -1076,12 +1122,12 @@ public class EventService : IEventService
         var ev = await _eventRepository.GetByIdAsync(eventId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
 
-        await EventOwnershipHelper.EnsureCanManageEventAsync(
+        await EnsureEventPermissionAsync(
             ev,
             actorUserId,
             actorRole,
-            _userRepository,
-            "Bạn không có quyền phân công Người Soát Vé cho sự kiện thuộc Chủ nhiệm khác.",
+            EventPermission.ManagePermissions,
+            "Bạn không có quyền phân công Người Soát Vé cho sự kiện này.",
             "FORBIDDEN_EVENT",
             cancellationToken);
 
@@ -1103,7 +1149,9 @@ public class EventService : IEventService
         await PushRealtimeNotificationsAsync(pushedNotifs, cancellationToken);
 
         var loaded = await _eventRepository.GetByIdWithDetailsAsync(ev.Id, cancellationToken) ?? ev;
-        return MapDetail(loaded, null, hideInternalFields: false);
+        var vipOccupied = await GetVipOccupiedCountAsync(loaded.Id, cancellationToken);
+        var perms = await GetEffectivePermissionsOrDefaultAsync(loaded, actorUserId, actorRole, cancellationToken);
+        return MapDetail(loaded, null, hideInternalFields: false, vipOccupiedCount: vipOccupied, myEffectivePermissions: EventPermissionCatalog.ToNames(perms));
     }
 
     public async Task<IReadOnlyList<AssignableStaffDto>> GetAssignableManagersAsync(CancellationToken cancellationToken = default)
@@ -1288,7 +1336,134 @@ public class EventService : IEventService
                ?? await _semesterRepository.GetCurrentAsync(cancellationToken);
     }
 
-    private static EventSummaryDto MapSummary(Event e, bool hideInternalFields) => new(
+    private async Task EnsureEventPermissionAsync(
+        Event ev,
+        Guid actorUserId,
+        UserRole actorRole,
+        EventPermission requiredPermission,
+        string message,
+        string errorCode,
+        CancellationToken cancellationToken)
+    {
+        if (_permissionService is not null)
+        {
+            await _permissionService.EnsurePermissionAsync(
+                ev,
+                actorUserId,
+                actorRole,
+                requiredPermission,
+                message,
+                errorCode,
+                cancellationToken);
+            return;
+        }
+
+        await EventOwnershipHelper.EnsureCanManageEventAsync(
+            ev,
+            actorUserId,
+            actorRole,
+            _userRepository,
+            message,
+            errorCode,
+            cancellationToken);
+    }
+
+    private async Task<EventPermission> GetEffectivePermissionsOrDefaultAsync(
+        Event ev,
+        Guid? actorUserId,
+        UserRole? actorRole,
+        CancellationToken cancellationToken)
+    {
+        if (!actorUserId.HasValue || !actorRole.HasValue)
+        {
+            return EventPermission.None;
+        }
+
+        if (_permissionService is not null)
+        {
+            return await _permissionService.GetEffectivePermissionsAsync(
+                ev,
+                actorUserId.Value,
+                actorRole.Value,
+                cancellationToken);
+        }
+
+        if (actorRole.Value == UserRole.Admin)
+        {
+            return EventPermission.AllManagerDefault;
+        }
+
+        if (actorRole.Value == UserRole.EventManager && ev.ManagerUserId == actorUserId.Value)
+        {
+            return ev.ManagerPermissions;
+        }
+
+        return EventPermission.None;
+    }
+
+    private static EventPermission ComputeInlineEffectivePermissions(Event ev, Guid actorUserId, UserRole actorRole)
+    {
+        if (actorRole == UserRole.Admin)
+        {
+            return EventPermission.AllManagerDefault;
+        }
+
+        var perms = EventPermission.None;
+        if (ev.ManagerUserId == actorUserId)
+        {
+            perms |= ev.ManagerPermissions;
+        }
+
+        var staff = ev.StaffAssignments?.FirstOrDefault(a => a.UserId == actorUserId);
+        if (staff is not null)
+        {
+            perms |= staff.Permissions;
+        }
+
+        if (ev.ScannerAssignments?.Any(a => a.ScannerUserId == actorUserId) == true)
+        {
+            perms |= EventPermission.OperateScanner;
+        }
+
+        return perms;
+    }
+
+    private async Task<int> GetVipOccupiedCountAsync(Guid eventId, CancellationToken cancellationToken)
+    {
+        var ext = _vipGuestRepository is not null
+            ? await _vipGuestRepository.CountActiveByEventIdAsync(eventId, cancellationToken)
+            : 0;
+        var stu = await _registrationRepository.CountActiveVipByEventIdAsync(eventId, cancellationToken);
+        return ext + stu;
+    }
+
+    private async Task<Dictionary<Guid, int>> GetVipOccupiedMapAsync(
+        IReadOnlyCollection<Guid> eventIds,
+        CancellationToken cancellationToken)
+    {
+        if (eventIds.Count == 0)
+        {
+            return new Dictionary<Guid, int>();
+        }
+
+        var extMap = _vipGuestRepository is not null
+            ? await _vipGuestRepository.CountActiveByEventIdsAsync(eventIds, cancellationToken)
+            : new Dictionary<Guid, int>();
+        var stuMap = await _registrationRepository.CountActiveVipByEventIdsAsync(eventIds, cancellationToken);
+
+        var combined = new Dictionary<Guid, int>(eventIds.Count);
+        foreach (var id in eventIds)
+        {
+            combined[id] = extMap.GetValueOrDefault(id, 0) + stuMap.GetValueOrDefault(id, 0);
+        }
+        return combined;
+    }
+
+    private static EventSummaryDto MapSummary(
+        Event e,
+        bool hideInternalFields,
+        int vipOccupiedCount = 0,
+        IReadOnlyList<string>? myEffectivePermissions = null) => new(
         e.Id,
         e.Title,
         e.PosterUrl,
@@ -1312,14 +1487,19 @@ public class EventService : IEventService
         e.ScannerAssignments?.Count ?? 0,
         e.SemesterId,
         e.Semester?.Code,
-        e.Semester?.Name);
+        e.Semester?.Name,
+        e.VipCapacity,
+        vipOccupiedCount,
+        myEffectivePermissions);
 
     private static EventDetailDto MapDetail(
         Event e,
         Registration? myReg,
         bool hideInternalFields,
         IReadOnlyList<EventApprovalLogDto>? approvalLogs = null,
-        IReadOnlyList<string>? scheduleConflictWarnings = null) => new(
+        IReadOnlyList<string>? scheduleConflictWarnings = null,
+        int vipOccupiedCount = 0,
+        IReadOnlyList<string>? myEffectivePermissions = null) => new(
         e.Id,
         e.Title,
         e.Description,
@@ -1362,5 +1542,11 @@ public class EventService : IEventService
         hideInternalFields ? null : scheduleConflictWarnings,
         e.SemesterId,
         e.Semester?.Code,
-        e.Semester?.Name);
+        e.Semester?.Name,
+        e.VipCapacity,
+        vipOccupiedCount,
+        myReg?.Tier,
+        myReg?.SeatLabel,
+        hideInternalFields ? null : EventPermissionCatalog.ToNames(e.ManagerPermissions),
+        myEffectivePermissions);
 }

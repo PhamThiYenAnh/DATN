@@ -1,4 +1,5 @@
 using StudentEvent.Application.DTOs.Catalog;
+using StudentEvent.Domain.Enums;
 
 namespace StudentEvent.Application.DTOs.Drl;
 
@@ -38,7 +39,20 @@ public record DrlExportRowDto(
     string DrlCategoryName,
     int DrlPoints,
     DateTimeOffset? CheckInTime,
-    DateTimeOffset? CheckOutTime);
+    DateTimeOffset? CheckOutTime,
+    TicketTier TicketTier = TicketTier.Standard,
+    string? SeatLabel = null);
+
+public record VipGuestExportRowDto(
+    string TicketCode,
+    string FullName,
+    string TitleOrOrganization,
+    string SeatLabel,
+    string StatusLabel,
+    DateTimeOffset? CheckInTime,
+    DateTimeOffset? CheckOutTime,
+    string? VerifiedByName,
+    string? ReceptionNote);
 
 public record DrlStudentSummaryExportRowDto(
     string StudentCode,

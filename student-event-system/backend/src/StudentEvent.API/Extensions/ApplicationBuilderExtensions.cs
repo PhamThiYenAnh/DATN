@@ -10,13 +10,8 @@ namespace StudentEvent.API.Extensions;
 
 public static class ApplicationBuilderExtensions
 {
-    public static async Task InitializeDatabaseInDevelopmentAsync(this WebApplication app)
+    public static async Task InitializeDatabaseAsync(this WebApplication app)
     {
-        if (!app.Environment.IsDevelopment())
-        {
-            return;
-        }
-
         using var scope = app.Services.CreateScope();
         var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("DbInitializer");
         var dbContext = scope.ServiceProvider.GetRequiredService<StudentEventDbContext>();
@@ -24,6 +19,9 @@ public static class ApplicationBuilderExtensions
 
         await DbInitializer.SeedAsync(dbContext, passwordHasher, logger);
     }
+
+    public static Task InitializeDatabaseInDevelopmentAsync(this WebApplication app) =>
+        app.InitializeDatabaseAsync();
 
     public static void ConfigureHangfirePipeline(this WebApplication app)
     {

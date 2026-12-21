@@ -24,9 +24,9 @@ import { formatDateTime } from '@/utils/formatDate';
 const reasonMeta: Record<ReputationReasonType, { label: string; defaultTone: 'success' | 'danger' | 'brand' }> = {
   AttendedBonus: { label: 'Tham dự đầy đủ', defaultTone: 'success' },
   NoShowPenalty: { label: 'Vắng không phép', defaultTone: 'danger' },
-  IncompleteCheckOutPenalty: { label: 'Thiếu Check-out', defaultTone: 'danger' },
+  IncompleteCheckOutPenalty: { label: 'Thiếu điểm danh ra', defaultTone: 'danger' },
   AppealRefund: { label: 'Hoàn điểm khiếu nại', defaultTone: 'success' },
-  AdminAdjustment: { label: 'Admin điều chỉnh', defaultTone: 'brand' },
+  AdminAdjustment: { label: 'Quản trị viên điều chỉnh', defaultTone: 'brand' },
 };
 
 export function ProfilePage() {
@@ -226,7 +226,7 @@ export function ProfilePage() {
               />
             </div>
             <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">
-              Tham dự đầy đủ cộng +5 điểm (tối đa 100). Vắng không phép trừ 15 điểm, thiếu Check-out cuối giờ trừ 10 điểm. Dưới 55 điểm sẽ bị khóa đăng ký 14 ngày.
+              Tham dự đầy đủ cộng +5 điểm (tối đa 100). Vắng không phép trừ 15 điểm, thiếu điểm danh ra cuối giờ trừ 10 điểm. Dưới 55 điểm sẽ bị khóa đăng ký 14 ngày.
             </p>
           </div>
         )}

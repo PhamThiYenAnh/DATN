@@ -55,6 +55,7 @@ public class CertificateService : ICertificateService
     private readonly IDateTimeProvider _clock;
     private readonly IValidator<SubmitFeedbackRequest> _feedbackValidator;
     private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly IEventPermissionService? _permissionService;
 
     public CertificateService(
         IEventRepository eventRepository,
@@ -69,7 +70,8 @@ public class CertificateService : ICertificateService
         IFileStorageService fileStorageService,
         IDateTimeProvider clock,
         IValidator<SubmitFeedbackRequest> feedbackValidator,
-        IRealtimeNotifier? realtimeNotifier = null)
+        IRealtimeNotifier? realtimeNotifier = null,
+        IEventPermissionService? permissionService = null)
     {
         _eventRepository = eventRepository;
         _registrationRepository = registrationRepository;
@@ -84,6 +86,7 @@ public class CertificateService : ICertificateService
         _clock = clock;
         _feedbackValidator = feedbackValidator;
         _realtimeNotifier = realtimeNotifier ?? NoOpRealtimeNotifier.Instance;
+        _permissionService = permissionService;
     }
 
     public async Task<FeedbackResultDto> SubmitFeedbackAndIssueCertificateAsync(
@@ -196,14 +199,28 @@ public class CertificateService : ICertificateService
         var ev = await _eventRepository.GetByIdAsync(eventId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
 
-        await EventOwnershipHelper.EnsureCanManageEventAsync(
-            ev,
-            actorUserId,
-            actorRole,
-            _userRepository,
-            "Bạn không có quyền xem thống kê khảo sát của sự kiện thuộc Chủ nhiệm khác.",
-            "FORBIDDEN_EVENT",
-            cancellationToken);
+        if (_permissionService is not null)
+        {
+            await _permissionService.EnsurePermissionAsync(
+                ev,
+                actorUserId,
+                actorRole,
+                EventPermission.ManageRegistrationsAndAppeals,
+                "Bạn không có quyền xem thống kê khảo sát của sự kiện này.",
+                "FORBIDDEN_EVENT",
+                cancellationToken);
+        }
+        else
+        {
+            await EventOwnershipHelper.EnsureCanManageEventAsync(
+                ev,
+                actorUserId,
+                actorRole,
+                _userRepository,
+                "Bạn không có quyền xem thống kê khảo sát của sự kiện thuộc Chủ nhiệm khác.",
+                "FORBIDDEN_EVENT",
+                cancellationToken);
+        }
 
         var totalAttended = await _registrationRepository.CountAttendedByEventIdAsync(eventId, cancellationToken);
         var feedbacks = await _feedbackRepository.GetByEventIdWithStudentAsync(eventId, cancellationToken);

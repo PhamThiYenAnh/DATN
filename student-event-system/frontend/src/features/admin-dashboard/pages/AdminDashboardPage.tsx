@@ -40,19 +40,20 @@ import { useAuthStore } from '@/store/authStore';
 import { useThemeStore } from '@/store/themeStore';
 import { toast } from '@/store/toastStore';
 import { formatDateTime } from '@/utils/formatDate';
+import { getEventStatusLabel } from '@/utils/labels';
 
 const PIE_COLORS = ['#10b981', '#F36F21', '#f43f5e'];
 
 const EVENT_STATUS_META: Record<
   string,
-  { label: string; tone: 'neutral' | 'warning' | 'success' | 'danger' | 'brand'; barClass: string }
+  { label: string; hint: string; tone: 'neutral' | 'warning' | 'success' | 'danger' | 'brand'; barClass: string }
 > = {
-  Draft: { label: 'Bản nháp (Draft)', tone: 'neutral', barClass: 'bg-[#9C9289]' },
-  Pending: { label: 'Chờ duyệt (Pending)', tone: 'warning', barClass: 'bg-amber-500' },
-  Approved: { label: 'Đã duyệt (Approved)', tone: 'success', barClass: 'bg-emerald-500' },
-  Rejected: { label: 'Bị từ chối (Rejected)', tone: 'danger', barClass: 'bg-rose-500' },
-  Completed: { label: 'Hoàn thành (Completed)', tone: 'brand', barClass: 'bg-[#F36F21]' },
-  Cancelled: { label: 'Đã hủy (Cancelled)', tone: 'neutral', barClass: 'bg-[#7A7068]' },
+  Draft: { label: 'Bản nháp', hint: 'Chưa gửi duyệt', tone: 'neutral', barClass: 'bg-[#9C9289]' },
+  Pending: { label: 'Chờ duyệt', hint: 'Đang chờ CTSV', tone: 'warning', barClass: 'bg-amber-500' },
+  Approved: { label: 'Đã duyệt', hint: 'Đang mở / Sắp tới', tone: 'success', barClass: 'bg-emerald-500' },
+  Rejected: { label: 'Bị từ chối', hint: 'Cần chỉnh sửa lại', tone: 'danger', barClass: 'bg-rose-500' },
+  Completed: { label: 'Hoàn thành', hint: 'Đã tổ chức xong', tone: 'brand', barClass: 'bg-[#F36F21]' },
+  Cancelled: { label: 'Đã hủy', hint: 'Đã dừng tổ chức', tone: 'neutral', barClass: 'bg-[#7A7068]' },
 };
 
 export function AdminDashboardPage() {
@@ -97,14 +98,14 @@ export function AdminDashboardPage() {
             setExportSemesterId(currentSem.id);
           }
         })
-        .catch((err) => toast.error(err instanceof Error ? err.message : 'Không tải được dashboard.'))
+        .catch((err) => toast.error(err instanceof Error ? err.message : 'Không tải được bảng thống kê.'))
         .finally(() => setLoading(false));
     } else {
       adminDashboardApi
         .getManagerStats()
         .then(setManagerData)
         .catch((err) =>
-          toast.error(err instanceof Error ? err.message : 'Không tải được dashboard Chủ nhiệm Sự kiện.')
+          toast.error(err instanceof Error ? err.message : 'Không tải được bảng thống kê Chủ nhiệm Sự kiện.')
         )
         .finally(() => setLoading(false));
     }
@@ -117,7 +118,7 @@ export function AdminDashboardPage() {
         exportSemesterId || undefined,
         exportFacultyId || undefined
       );
-      toast.success('Đã xuất file Excel tổng hợp ĐRL toàn trường (2 sheets).');
+      toast.success('Đã xuất tệp Excel tổng hợp ĐRL toàn trường (2 trang tính).');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Xuất Excel thất bại.');
     } finally {
@@ -150,9 +151,9 @@ export function AdminDashboardPage() {
 
   if (isAdmin && adminData) {
     const attendancePie = [
-      { name: 'Đã tham dự (Attended)', value: adminData.totalAttended },
-      { name: 'Đã xác nhận (Confirmed)', value: adminData.totalConfirmed },
-      { name: 'Vắng mặt (No-Show)', value: adminData.totalNoShow },
+      { name: 'Đã tham dự', value: adminData.totalAttended },
+      { name: 'Đã xác nhận', value: adminData.totalConfirmed },
+      { name: 'Vắng mặt', value: adminData.totalNoShow },
     ];
 
     return (
@@ -160,10 +161,10 @@ export function AdminDashboardPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-extrabold tracking-tight text-[#181512] dark:text-[#FAF6F3]">
-              Dashboard Thống kê Toàn trường
+              Bảng thống kê Toàn trường
             </h1>
             <p className="mt-0.5 text-sm text-[#6B615A] dark:text-[#A89E96]">
-              Theo dõi hoạt động sự kiện, tỷ lệ tham dự thực tế, Top 5 Khoa / Đơn vị và cảnh báo No-Show.
+              Theo dõi hoạt động sự kiện, tỷ lệ tham dự thực tế, 5 Khoa / Đơn vị dẫn đầu và cảnh báo vắng mặt.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -203,7 +204,7 @@ export function AdminDashboardPage() {
             <a href="/hangfire" target="_blank" rel="noreferrer">
               <Button variant="secondary" size="sm">
                 <Activity className="h-4 w-4" aria-hidden="true" />
-                Hangfire
+                Tác vụ chạy nền
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               </Button>
             </a>
@@ -273,7 +274,7 @@ export function AdminDashboardPage() {
                 {adminData.noShowWarnings.length}
               </p>
               <p className="mt-1 truncate text-xs font-medium text-[#7A7068] dark:text-[#9C9289]">
-                Cảnh báo No-Show
+                Cảnh báo vắng mặt
               </p>
               <p className="mt-0.5 text-[11px] tabular-nums text-[#8A8078] dark:text-[#8E847C]">
                 Tổng lượt vắng: {adminData.totalNoShow}
@@ -295,7 +296,8 @@ export function AdminDashboardPage() {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {adminData.eventsByStatus.map((item) => {
               const meta = EVENT_STATUS_META[item.status] ?? {
-                label: item.status,
+                label: getEventStatusLabel(item.status),
+                hint: 'Trạng thái sự kiện',
                 tone: 'neutral' as const,
                 barClass: 'bg-[#9C9289]',
               };
@@ -309,7 +311,7 @@ export function AdminDashboardPage() {
                   key={item.status}
                   className="space-y-2 rounded-xl border border-[#EFEAE4] bg-[#FAF7F4] p-3 dark:border-[#2B2623] dark:bg-[#211E1B]"
                 >
-                  <Badge tone={meta.tone}>{item.status}</Badge>
+                  <Badge tone={meta.tone}>{meta.label}</Badge>
                   <div className="flex items-baseline justify-between">
                     <p className="text-2xl font-extrabold tabular-nums text-[#181512] dark:text-[#FAF6F3]">
                       {item.count}
@@ -321,8 +323,8 @@ export function AdminDashboardPage() {
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#EFEAE4] dark:bg-[#2B2623]">
                     <div className={`h-full rounded-full ${meta.barClass}`} style={{ width: `${pct}%` }} />
                   </div>
-                  <p className="truncate text-[11px] text-[#7A7068] dark:text-[#9C9289]" title={meta.label}>
-                    {meta.label}
+                  <p className="truncate text-[11px] text-[#7A7068] dark:text-[#9C9289]" title={meta.hint}>
+                    {meta.hint}
                   </p>
                 </div>
               );
@@ -387,7 +389,7 @@ export function AdminDashboardPage() {
           <Card className="space-y-3">
             <h2 className="flex items-center gap-2 font-bold text-[#181512] dark:text-[#FAF6F3]">
               <Trophy className="h-5 w-5 text-amber-500" aria-hidden="true" />
-              Top 5 Khoa / Đơn vị hoạt động tích cực
+              5 Khoa / Đơn vị hoạt động tích cực nhất
             </h2>
             <div className="space-y-2">
               {adminData.topFaculties.map((fac, idx) => (
@@ -410,7 +412,7 @@ export function AdminDashboardPage() {
           <Card className="space-y-3">
             <h2 className="flex items-center gap-2 font-bold text-[#181512] dark:text-[#FAF6F3]">
               <AlertTriangle className="h-5 w-5 text-rose-500" aria-hidden="true" />
-              Danh sách cảnh báo No-Show & Uy tín thấp
+              Danh sách cảnh báo Vắng mặt & Uy tín thấp
             </h2>
             {adminData.noShowWarnings.length === 0 ? (
               <p className="py-6 text-center text-sm text-[#7A7068] dark:text-[#9C9289]">
@@ -431,7 +433,7 @@ export function AdminDashboardPage() {
                         </span>
                       </p>
                       <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">
-                        No-Show: {w.noShowCount} lần
+                        Vắng không phép: {w.noShowCount} lần
                         {w.lockedUntil ? ` · Khóa đến ${formatDateTime(w.lockedUntil)}` : ''}
                       </p>
                     </div>
@@ -460,10 +462,10 @@ export function AdminDashboardPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-extrabold tracking-tight text-[#181512] dark:text-[#FAF6F3]">
-              Dashboard Chủ nhiệm Sự kiện — {managerData.managerName}
+              Bảng thống kê Chủ nhiệm Sự kiện — {managerData.managerName}
             </h1>
             <p className="mt-0.5 text-sm text-[#6B615A] dark:text-[#A89E96]">
-              {managerData.facultyName} · Thống kê tỷ lệ check-in thực tế, nhân sự soát vé và đánh giá (1–5 sao).
+              {managerData.facultyName} · Thống kê tỷ lệ điểm danh thực tế, nhân sự soát vé và đánh giá (1–5 sao).
             </p>
           </div>
           <Link to="/manager/events">
@@ -516,7 +518,7 @@ export function AdminDashboardPage() {
                 {managerData.overallAttendanceRate}%
               </p>
               <p className="mt-1 truncate text-xs font-medium text-[#7A7068] dark:text-[#9C9289]">
-                Tỷ lệ check-in TB
+                Tỷ lệ điểm danh TB
               </p>
             </div>
           </Card>
@@ -561,7 +563,7 @@ export function AdminDashboardPage() {
                 <th className="px-4 py-3">Sự kiện</th>
                 <th className="px-4 py-3">Trạng thái</th>
                 <th className="px-4 py-3">Soát vé</th>
-                <th className="px-4 py-3">Tỷ lệ Check-in</th>
+                <th className="px-4 py-3">Tỷ lệ điểm danh</th>
                 <th className="px-4 py-3">Đánh giá TB</th>
               </tr>
             </thead>
@@ -580,7 +582,9 @@ export function AdminDashboardPage() {
                     </p>
                   </td>
                   <td className="px-4 py-3">
-                    <Badge tone="brand">{ev.status}</Badge>
+                    <Badge tone={EVENT_STATUS_META[ev.status]?.tone ?? 'brand'}>
+                      {getEventStatusLabel(ev.status)}
+                    </Badge>
                   </td>
                   <td className="px-4 py-3 text-xs font-medium text-[#5C534D] dark:text-[#C7BEB6]">
                     {ev.assignedScannerCount} nhân sự

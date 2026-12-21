@@ -25,4 +25,8 @@ public interface IUserRepository : IRepository<User>
         CancellationToken cancellationToken = default);
     Task<(HashSet<string> Emails, HashSet<string> StudentCodes)> GetExistingIdentifiersAsync(
         CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<User>> SearchActiveUsersAsync(
+        string? query,
+        int take = 15,
+        CancellationToken cancellationToken = default);
 }

@@ -39,7 +39,7 @@ public class CertificatesController : ControllerBase
     }
 
     [HttpGet("events/{eventId:guid}/feedbacks")]
-    [Authorize(Roles = "EventManager,Admin")]
+    [Authorize]
     public async Task<ActionResult<ApiResponse<EventFeedbackAnalyticsDto>>> GetEventFeedbackAnalytics(
         Guid eventId,
         CancellationToken cancellationToken)

@@ -578,5 +578,182 @@ public static class DbInitializer
             await context.SaveChangesAsync(cancellationToken);
             logger?.LogInformation("Seeded 8 authentic DNU events with real Phố Xốm GPS coordinates, Manager/TicketScanner assignments and sample tickets.");
         }
+
+        // 6. Idempotent VIP Capacity, 4 DNU VIP Guests, 1 Upgraded VIP Student Ticket & Per-Event Staff Permission Seed
+        var allEvents = await context.Events.ToListAsync(cancellationToken);
+        if (allEvents.Count > 0)
+        {
+            var eventAi = allEvents.FirstOrDefault(e => e.Id == EventHoiThaoCnttId)
+                          ?? allEvents.FirstOrDefault(e => e.Title.Contains("AI", StringComparison.OrdinalIgnoreCase));
+            var eventK20 = allEvents.FirstOrDefault(e => e.Id == EventChaoTanK20Id)
+                           ?? allEvents.FirstOrDefault(e => e.Title.Contains("K20", StringComparison.OrdinalIgnoreCase));
+            var eventJobFair = allEvents.FirstOrDefault(e => e.Id == EventJobFairId)
+                               ?? allEvents.FirstOrDefault(e => e.Title.Contains("Job Fair", StringComparison.OrdinalIgnoreCase));
+
+            var vipEnabledEvents = new[] { eventAi, eventK20, eventJobFair }.Where(e => e is not null).Cast<Event>().ToList();
+            var updatedVipCap = false;
+            foreach (var ev in vipEnabledEvents)
+            {
+                if (ev.VipCapacity == 0)
+                {
+                    ev.VipCapacity = 20;
+                    updatedVipCap = true;
+                }
+            }
+
+            if (updatedVipCap)
+            {
+                await context.SaveChangesAsync(cancellationToken);
+            }
+
+            var adminUser = await context.Users.FirstOrDefaultAsync(u => u.Role == UserRole.Admin, cancellationToken);
+            var creatorId = adminUser?.Id ?? allEvents[0].CreatedByUserId;
+
+            if (!await context.EventVipGuests.AnyAsync(cancellationToken))
+            {
+                var now = DateTimeOffset.UtcNow;
+                var vipSeed = new List<EventVipGuest>();
+
+                if (eventAi is not null)
+                {
+                    vipSeed.Add(new EventVipGuest
+                    {
+                        EventId = eventAi.Id,
+                        FullName = "PGS.TS. Phạm Văn Hồng",
+                        TitleOrOrganization = "Hiệu trưởng Trường Đại học Đại Nam",
+                        Email = "hieutruong@dainam.edu.vn",
+                        PhoneNumber = "02435577799",
+                        SeatLabel = "VIP-A01",
+                        ReceptionNote = "Đón tại sảnh trung tâm GD1, dẫn lên hàng ghế Danh dự 1.",
+                        TicketCode = "DNU-VIP-26AI-0001",
+                        Status = VipGuestStatus.Invited,
+                        CreatedByUserId = creatorId,
+                        CreatedAt = now
+                    });
+                    vipSeed.Add(new EventVipGuest
+                    {
+                        EventId = eventAi.Id,
+                        FullName = "Ông Nguyễn Thành Nam",
+                        TitleOrOrganization = "Giám đốc Khối Công nghệ — FPT Software",
+                        Email = "nam.nt@fpt.com.vn",
+                        PhoneNumber = "0904123888",
+                        SeatLabel = "VIP-A02",
+                        ReceptionNote = "Diễn giả chính — mời trà tại phòng Khách VIP tầng 2 trước giờ G 15 phút.",
+                        TicketCode = "DNU-VIP-26AI-0002",
+                        Status = VipGuestStatus.Invited,
+                        CreatedByUserId = creatorId,
+                        CreatedAt = now
+                    });
+                }
+
+                if (eventK20 is not null)
+                {
+                    vipSeed.Add(new EventVipGuest
+                    {
+                        EventId = eventK20.Id,
+                        FullName = "TS. Lê Đắc Sơn",
+                        TitleOrOrganization = "Chủ tịch Hội đồng Trường Đại học Đại Nam",
+                        Email = "chutich.hdt@dainam.edu.vn",
+                        PhoneNumber = "02435577798",
+                        SeatLabel = "VIP-S01",
+                        ReceptionNote = "Khách mời Danh dự — Đón tại cổng VIP Quảng trường Trung tâm.",
+                        TicketCode = "DNU-VIP-26K20-001",
+                        Status = VipGuestStatus.Invited,
+                        CreatedByUserId = creatorId,
+                        CreatedAt = now
+                    });
+                }
+
+                if (eventJobFair is not null)
+                {
+                    vipSeed.Add(new EventVipGuest
+                    {
+                        EventId = eventJobFair.Id,
+                        FullName = "Bà Trần Minh Ngọc",
+                        TitleOrOrganization = "Giám đốc Nhân sự — Viettel Digital",
+                        Email = "ngoc.tm@viettel.com.vn",
+                        PhoneNumber = "0989668899",
+                        SeatLabel = "VIP-B01",
+                        ReceptionNote = "Đối tác chiến lược — bàn Đại biểu Doanh nghiệp hàng 1.",
+                        TicketCode = "DNU-VIP-26JF-0001",
+                        Status = VipGuestStatus.Invited,
+                        CreatedByUserId = creatorId,
+                        CreatedAt = now
+                    });
+                }
+
+                if (vipSeed.Count > 0)
+                {
+                    context.EventVipGuests.AddRange(vipSeed);
+                    await context.SaveChangesAsync(cancellationToken);
+                    logger?.LogInformation("Seeded {Count} DNU VIP Guests.", vipSeed.Count);
+                }
+            }
+
+            // Upgrade 1 sample registration of SINHVIEN on Hội thảo AI to VIP tier (idempotent)
+            if (eventAi is not null)
+            {
+                var sv1 = await context.Users.FirstOrDefaultAsync(u => u.StudentCode == "SINHVIEN", cancellationToken);
+                if (sv1 is not null)
+                {
+                    var sv1AiReg = await context.Registrations
+                        .FirstOrDefaultAsync(
+                            r => r.EventId == eventAi.Id &&
+                                 r.StudentId == sv1.Id &&
+                                 r.Status != RegistrationStatus.Cancelled,
+                            cancellationToken);
+
+                    if (sv1AiReg is not null && sv1AiReg.Tier == TicketTier.Standard && string.IsNullOrWhiteSpace(sv1AiReg.SeatLabel))
+                    {
+                        sv1AiReg.Tier = TicketTier.Vip;
+                        sv1AiReg.SeatLabel = "VIP-SV01";
+                        await context.SaveChangesAsync(cancellationToken);
+                        logger?.LogInformation("Upgraded sample ticket {TicketCode} of SINHVIEN to VIP (Seat VIP-SV01).", sv1AiReg.TicketCode);
+                    }
+                }
+            }
+
+            // Seed sample per-event scoped staff permission records (idempotent)
+            if (!await context.EventStaffAssignments.AnyAsync(cancellationToken) && eventAi is not null)
+            {
+                var scanner1 = await context.Users.FirstOrDefaultAsync(u => u.StudentCode == "SOATVE", cancellationToken);
+                var scanner2 = await context.Users.FirstOrDefaultAsync(u => u.StudentCode == "SOATVE2", cancellationToken);
+                var staffSeed = new List<EventStaffAssignment>();
+                var now = DateTimeOffset.UtcNow;
+
+                if (scanner1 is not null)
+                {
+                    staffSeed.Add(new EventStaffAssignment
+                    {
+                        EventId = eventAi.Id,
+                        UserId = scanner1.Id,
+                        RoleLabel = "Người Soát Vé Cổng",
+                        Permissions = EventPermission.OperateScanner,
+                        AssignedByUserId = eventAi.ManagerUserId,
+                        CreatedAt = now
+                    });
+                }
+
+                if (scanner2 is not null)
+                {
+                    staffSeed.Add(new EventStaffAssignment
+                    {
+                        EventId = eventAi.Id,
+                        UserId = scanner2.Id,
+                        RoleLabel = "Lễ tân Đón VIP & Soát vé",
+                        Permissions = EventPermission.OperateScanner | EventPermission.ManageVip,
+                        AssignedByUserId = eventAi.ManagerUserId,
+                        CreatedAt = now
+                    });
+                }
+
+                if (staffSeed.Count > 0)
+                {
+                    context.EventStaffAssignments.AddRange(staffSeed);
+                    await context.SaveChangesAsync(cancellationToken);
+                    logger?.LogInformation("Seeded {Count} sample per-event staff permission assignments.", staffSeed.Count);
+                }
+            }
+        }
     }
 }

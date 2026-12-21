@@ -38,6 +38,16 @@ export const ENDPOINTS = {
     EXPORT_DRL: (eventId: string) => `/events/${eventId}/export-drl`,
     FEEDBACK: (eventId: string) => `/events/${eventId}/feedback`,
     FEEDBACKS: (eventId: string) => `/events/${eventId}/feedbacks`,
+    MY_SCOPED_EVENTS: '/events/my-scoped-events',
+    PERMISSIONS: (eventId: string) => `/events/${eventId}/permissions`,
+    PERMISSIONS_MANAGER: (eventId: string) => `/events/${eventId}/permissions/manager`,
+    PERMISSIONS_STAFF: (eventId: string) => `/events/${eventId}/permissions/staff`,
+    PERMISSIONS_STAFF_USER: (eventId: string, userId: string) =>
+      `/events/${eventId}/permissions/staff/${userId}`,
+    PERMISSIONS_USER_LOOKUP: (eventId: string) => `/events/${eventId}/permissions/user-lookup`,
+    VIP_GUESTS: (eventId: string) => `/events/${eventId}/vip-guests`,
+    VIP_GUEST_DETAIL: (eventId: string, vipGuestId: string) =>
+      `/events/${eventId}/vip-guests/${vipGuestId}`,
   },
   CATALOG: {
     DRL_CATEGORIES: '/drl-categories',
@@ -53,6 +63,10 @@ export const ENDPOINTS = {
   },
   REGISTRATIONS: {
     MY: '/registrations/my',
+    UPDATE_TIER: (registrationId: string) => `/registrations/${registrationId}/tier`,
+  },
+  VIP_TICKETS: {
+    PUBLIC_BY_CODE: (code: string) => `/vip-tickets/${encodeURIComponent(code)}`,
   },
   CHECKINS: {
     SCAN_DYNAMIC: '/checkins/scan-dynamic',

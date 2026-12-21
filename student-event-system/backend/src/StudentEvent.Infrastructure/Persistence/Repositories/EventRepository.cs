@@ -20,6 +20,8 @@ public class EventRepository : Repository<Event>, IEventRepository
             .Include(e => e.ManagerUser)
             .Include(e => e.ScannerAssignments)
                 .ThenInclude(a => a.ScannerUser)
+            .Include(e => e.StaffAssignments)
+                .ThenInclude(a => a.User)
             .FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
 
     public async Task<Event?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default)
@@ -126,11 +128,14 @@ public class EventRepository : Repository<Event>, IEventRepository
             .Include(e => e.Semester)
             .Include(e => e.ManagerUser)
             .Include(e => e.ScannerAssignments)
+            .Include(e => e.StaffAssignments)
             .AsQueryable();
 
         if (!includeAllForAdmin)
         {
-            query = query.Where(e => e.ManagerUserId == actorUserId);
+            query = query.Where(e =>
+                e.ManagerUserId == actorUserId ||
+                e.StaffAssignments.Any(a => a.UserId == actorUserId && a.Permissions != EventPermission.None));
         }
 
         return await query
@@ -140,17 +145,32 @@ public class EventRepository : Repository<Event>, IEventRepository
 
     public async Task<IReadOnlyList<Event>> GetAssignedForScannerAsync(
         Guid scannerUserId,
-        CancellationToken cancellationToken = default) =>
-        await DbSet
+        CancellationToken cancellationToken = default)
+    {
+        var staffRows = await Context.EventStaffAssignments
+            .AsNoTracking()
+            .Where(a => a.UserId == scannerUserId)
+            .Select(a => new { a.EventId, a.Permissions })
+            .ToListAsync(cancellationToken);
+
+        var staffScannerEventIds = staffRows
+            .Where(r => (r.Permissions & EventPermission.OperateScanner) == EventPermission.OperateScanner)
+            .Select(r => r.EventId)
+            .ToHashSet();
+
+        return await DbSet
             .AsNoTracking()
             .Include(e => e.Faculty)
             .Include(e => e.DrlCategory)
             .Include(e => e.Semester)
             .Include(e => e.ManagerUser)
             .Include(e => e.ScannerAssignments)
-            .Where(e => e.ScannerAssignments.Any(a => a.ScannerUserId == scannerUserId))
+            .Where(e =>
+                e.ScannerAssignments.Any(a => a.ScannerUserId == scannerUserId) ||
+                staffScannerEventIds.Contains(e.Id))
             .OrderBy(e => e.StartTime)
             .ToListAsync(cancellationToken);
+    }
 
     public async Task<IReadOnlyList<Event>> GetPendingAsync(CancellationToken cancellationToken = default) =>
         await DbSet

@@ -125,7 +125,7 @@ export function AdminAppealsPage() {
         <div>
           <h1 className="text-2xl font-bold text-[#181512] dark:text-white">Xét duyệt Giải trình Vắng mặt Có phép</h1>
           <p className="text-sm text-[#7A7068] dark:text-[#9C9289]">
-            Kiểm tra minh chứng sinh viên nộp, duyệt chuyển trạng thái Excused để hoàn điểm uy tín hoặc từ chối kèm phản hồi.
+            Kiểm tra minh chứng sinh viên nộp, duyệt chuyển trạng thái Vắng có phép để hoàn điểm uy tín hoặc từ chối kèm phản hồi.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void loadAppeals()} disabled={loading}>
@@ -272,7 +272,7 @@ export function AdminAppealsPage() {
                           className="inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-brand-700 shadow-sm ring-1 ring-[#EFEAE4] hover:bg-[#FAF7F4] dark:ring-[#2B2623] dark:hover:bg-[#221F1C] dark:bg-[#161412]"
                         >
                           <ExternalLink className="h-3.5 w-3.5" />
-                          Mở file PDF
+                          Mở tệp PDF
                         </a>
                       </div>
                     ) : (
@@ -371,7 +371,7 @@ export function AdminAppealsPage() {
 
             <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
               Chấp thuận đơn của <strong>{approveTarget.studentName}</strong> sẽ chuyển trạng thái tham dự sang{' '}
-              <strong>Vắng có phép (Excused)</strong>, hoàn lại{' '}
+              <strong>Vắng có phép</strong>, hoàn lại{' '}
               <strong>+{approveTarget.deductedPointsToRefund} điểm uy tín</strong> và tự động gỡ khóa tài khoản nếu điểm đạt ≥ 55.
             </div>
 

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using StudentEvent.Domain.Entities;
+using StudentEvent.Domain.Enums;
 
 namespace StudentEvent.Infrastructure.Persistence.Configurations;
 
@@ -16,6 +17,15 @@ public class RegistrationConfiguration : IEntityTypeConfiguration<Registration>
             .IsRequired()
             .HasConversion<string>()
             .HasMaxLength(32);
+
+        builder.Property(r => r.Tier)
+            .IsRequired()
+            .HasConversion<string>()
+            .HasMaxLength(16)
+            .HasDefaultValue(TicketTier.Standard);
+
+        builder.Property(r => r.SeatLabel)
+            .HasMaxLength(50);
 
         builder.Property(r => r.TicketCode)
             .HasMaxLength(64);

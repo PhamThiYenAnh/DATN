@@ -18,6 +18,7 @@ import { eventsApi } from '@/features/events/api';
 import { EventSummary } from '@/features/events/types';
 import { toast } from '@/store/toastStore';
 import { formatDateTime } from '@/utils/formatDate';
+import { getEventStatusLabel } from '@/utils/labels';
 
 export function ScannerAssignedEventsPage() {
   const [events, setEvents] = useState<EventSummary[]>([]);
@@ -64,8 +65,10 @@ export function ScannerAssignedEventsPage() {
                   facultyName={ev.facultyName}
                 />
                 <div className="absolute left-3 top-3 flex gap-1.5">
-                  <Badge tone={ev.status === 'Approved' ? 'success' : 'brand'}>{ev.status}</Badge>
-                  {ev.requireCheckOut && <Badge tone="warning">Check-in & Out</Badge>}
+                  <Badge tone={ev.status === 'Approved' ? 'success' : 'brand'}>
+                    {getEventStatusLabel(ev.status)}
+                  </Badge>
+                  {ev.requireCheckOut && <Badge tone="warning">Điểm danh 2 lượt</Badge>}
                 </div>
               </div>
 

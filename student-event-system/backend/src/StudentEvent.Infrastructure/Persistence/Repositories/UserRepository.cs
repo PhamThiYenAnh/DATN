@@ -142,4 +142,31 @@ public class UserRepository : Repository<User>, IUserRepository
 
         return (emails, studentCodes);
     }
+
+    public async Task<IReadOnlyList<User>> SearchActiveUsersAsync(
+        string? query,
+        int take = 15,
+        CancellationToken cancellationToken = default)
+    {
+        var limit = Math.Clamp(take, 1, 50);
+        var q = DbSet
+            .AsNoTracking()
+            .Include(u => u.Faculty)
+            .Where(u => u.IsActive);
+
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            var term = query.Trim().ToLower();
+            q = q.Where(u =>
+                u.FullName.ToLower().Contains(term) ||
+                u.Email.ToLower().Contains(term) ||
+                (u.StudentCode != null && u.StudentCode.ToLower().Contains(term)));
+        }
+
+        return await q
+            .OrderBy(u => u.Role)
+            .ThenBy(u => u.FullName)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+    }
 }

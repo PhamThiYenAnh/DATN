@@ -22,6 +22,7 @@ import { eventsApi } from '@/features/events/api';
 import { EventApprovalAction, EventDetail, EventSummary } from '@/features/events/types';
 import { toast } from '@/store/toastStore';
 import { formatDateTime } from '@/utils/formatDate';
+import { getEventStatusLabel } from '@/utils/labels';
 
 const approvalActionMeta: Record<
   EventApprovalAction,
@@ -146,7 +147,7 @@ export function AdminApprovalsPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-[#181512] dark:text-white">Phê duyệt Sự kiện (Pending)</h1>
+        <h1 className="text-2xl font-bold text-[#181512] dark:text-white">Phê duyệt Đề xuất Sự kiện</h1>
         <p className="text-sm text-[#7A7068] dark:text-[#9C9289]">
           Xem đầy đủ chi tiết đề xuất, kiểm tra cảnh báo trùng lịch và lịch sử xét duyệt trước khi phê duyệt.
         </p>
@@ -180,9 +181,9 @@ export function AdminApprovalsPage() {
             <Card key={ev.id} className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone="warning">Pending</Badge>
+                  <Badge tone="warning">Chờ duyệt</Badge>
                   <Badge tone="brand">+{ev.drlPoints} ĐRL ({ev.drlCategoryName})</Badge>
-                  {ev.requireCheckOut && <Badge tone="neutral">Yêu cầu Check-out</Badge>}
+                  {ev.requireCheckOut && <Badge tone="neutral">Điểm danh 2 lượt</Badge>}
                   <span className="text-xs font-medium text-[#5C534D] dark:text-[#9C9289]">{ev.facultyName}</span>
                   <span className="text-xs text-[#7A7068] dark:text-[#9C9289]">· Chủ nhiệm: {ev.managerName}</span>
                 </div>
@@ -275,7 +276,7 @@ export function AdminApprovalsPage() {
 
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge tone="warning">{selectedDetail.status}</Badge>
+                      <Badge tone="warning">{getEventStatusLabel(selectedDetail.status)}</Badge>
                       <Badge tone="brand">+{selectedDetail.drlPoints} ĐRL</Badge>
                       <Badge tone="neutral">{selectedDetail.drlCategoryName}</Badge>
                       <Badge tone="neutral">{selectedDetail.facultyName}</Badge>
@@ -357,8 +358,8 @@ export function AdminApprovalsPage() {
                         <p className="mt-0.5 flex items-center gap-1 text-xs text-[#5C534D] dark:text-[#C7BEB6]">
                           <ShieldCheck className="h-3.5 w-3.5 text-brand-600" />
                           {selectedDetail.requireCheckOut
-                            ? 'Bắt buộc Check-in & Check-out cuối giờ'
-                            : 'Chỉ cần Check-in 1 lần'}
+                            ? 'Bắt buộc điểm danh vào & ra cuối giờ'
+                            : 'Chỉ cần điểm danh vào 1 lần'}
                         </p>
                       </div>
                     </div>

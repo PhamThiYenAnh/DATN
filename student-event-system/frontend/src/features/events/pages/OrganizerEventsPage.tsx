@@ -4,6 +4,7 @@ import {
   Ban,
   CalendarPlus,
   Check,
+  Crown,
   Download,
   Edit3,
   ExternalLink,
@@ -34,11 +35,13 @@ import {
 } from '@/features/events/types';
 import { drlApi } from '@/features/drl/api';
 import { SemesterItem } from '@/features/drl/types';
+import { hasEventPermission } from '@/features/event-permissions/types';
 import { useAuthStore } from '@/store/authStore';
 import { toast } from '@/store/toastStore';
 import { cn } from '@/utils/cn';
 import { formatDateTime } from '@/utils/formatDate';
 import { DEFAULT_CAMPUS_COORDS } from '@/utils/geo';
+import { getEventStatusLabel } from '@/utils/labels';
 import { useDebounce } from '@/utils/useDebounce';
 
 const statusTone: Record<EventStatus, 'neutral' | 'warning' | 'success' | 'danger' | 'brand'> = {
@@ -52,12 +55,12 @@ const statusTone: Record<EventStatus, 'neutral' | 'warning' | 'success' | 'dange
 
 const statusLabels: Record<'ALL' | EventStatus, string> = {
   ALL: 'Tất cả',
-  Draft: 'Bản nháp (Draft)',
-  Pending: 'Chờ duyệt (Pending)',
-  Approved: 'Đã duyệt (Approved)',
-  Rejected: 'Bị từ chối (Rejected)',
-  Completed: 'Đã kết thúc (Completed)',
-  Cancelled: 'Đã hủy (Cancelled)',
+  Draft: 'Bản nháp',
+  Pending: 'Chờ duyệt',
+  Approved: 'Đã duyệt',
+  Rejected: 'Bị từ chối',
+  Completed: 'Hoàn thành',
+  Cancelled: 'Đã hủy',
 };
 
 const statusFilterOrder: Array<'ALL' | EventStatus> = [
@@ -130,6 +133,7 @@ export function OrganizerEventsPage() {
     longitude: DEFAULT_CAMPUS_COORDS.lng.toString(),
     checkInRadiusMeters: '150',
     maxCapacity: '100',
+    vipCapacity: '0',
     drlPoints: '5',
     requireCheckOut: false,
     facultyId: user?.facultyId || '',
@@ -262,6 +266,7 @@ export function OrganizerEventsPage() {
       longitude: DEFAULT_CAMPUS_COORDS.lng.toString(),
       checkInRadiusMeters: '150',
       maxCapacity: '100',
+      vipCapacity: '0',
       drlPoints: '5',
       requireCheckOut: false,
       facultyId: user?.facultyId || faculties[0]?.id || '',
@@ -290,6 +295,7 @@ export function OrganizerEventsPage() {
         longitude: detail.longitude?.toString() ?? '',
         checkInRadiusMeters: detail.checkInRadiusMeters.toString(),
         maxCapacity: detail.maxCapacity.toString(),
+        vipCapacity: (detail.vipCapacity ?? 0).toString(),
         drlPoints: detail.drlPoints.toString(),
         requireCheckOut: detail.requireCheckOut,
         facultyId: detail.facultyId,
@@ -366,9 +372,9 @@ export function OrganizerEventsPage() {
     try {
       const url = await eventsApi.uploadPoster(file);
       setForm((prev) => ({ ...prev, posterUrl: url }));
-      toast.success('Đã tải ảnh poster lên máy chủ.');
+      toast.success('Đã tải ảnh bìa sự kiện lên máy chủ.');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Upload poster thất bại.');
+      toast.error(err instanceof Error ? err.message : 'Tải ảnh bìa thất bại.');
     } finally {
       setUploading(false);
     }
@@ -390,6 +396,7 @@ export function OrganizerEventsPage() {
         longitude: form.longitude ? Number(form.longitude) : null,
         checkInRadiusMeters: Number(form.checkInRadiusMeters) || 150,
         maxCapacity: Number(form.maxCapacity),
+        vipCapacity: Math.max(0, Number(form.vipCapacity) || 0),
         drlPoints: Number(form.drlPoints),
         requireCheckOut: form.requireCheckOut,
         facultyId: form.facultyId || null,
@@ -404,7 +411,7 @@ export function OrganizerEventsPage() {
         const updated = await eventsApi.update(editingId, payload);
         toast.success(
           updated.status === 'Pending'
-            ? 'Đã cập nhật sự kiện (đã chuyển về chờ Admin phê duyệt lại).'
+            ? 'Đã cập nhật sự kiện (đã chuyển về trạng thái Chờ duyệt).'
             : 'Cập nhật sự kiện thành công.'
         );
       } else {
@@ -414,7 +421,7 @@ export function OrganizerEventsPage() {
             ? 'Đã lưu bản nháp sự kiện thành công.'
             : created.status === 'Approved'
               ? 'Đã tạo & công bố sự kiện thành công (đã phân công Chủ nhiệm SK).'
-              : 'Đã gửi đề xuất sự kiện thành công (trạng thái Pending chờ Admin duyệt).'
+              : 'Đã gửi đề xuất sự kiện thành công (trạng thái Chờ duyệt).'
         );
       }
       setModalOpen(false);
@@ -430,7 +437,7 @@ export function OrganizerEventsPage() {
     setSubmittingId(ev.id);
     try {
       await eventsApi.submitEvent(ev.id);
-      toast.success(`Đã gửi sự kiện "${ev.title}" chờ Admin phê duyệt.`);
+      toast.success(`Đã gửi sự kiện "${ev.title}" chờ Phòng CTSV phê duyệt.`);
       await loadAll();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Không thể gửi duyệt sự kiện.');
@@ -466,7 +473,7 @@ export function OrganizerEventsPage() {
   async function handleExportExcel(eventId: string, title: string) {
     try {
       await drlApi.downloadEventExcel(eventId, `DRL_${title.slice(0, 30)}.xlsx`);
-      toast.success('Đã tải xuống file Excel điểm rèn luyện.');
+      toast.success('Đã tải xuống tệp Excel điểm rèn luyện.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Không xuất được Excel.');
     }
@@ -557,7 +564,22 @@ export function OrganizerEventsPage() {
             const isApproved = ev.status === 'Approved';
             const isCompleted = ev.status === 'Completed';
             const isCancelled = ev.status === 'Cancelled';
-            const hasOverflowMenu = !isCancelled;
+            const perms = ev.myEffectivePermissions;
+            const canEdit = isAdmin || !perms || hasEventPermission(perms, 'EditEvent');
+            const canManagePermissions =
+              isAdmin || !perms || hasEventPermission(perms, 'ManagePermissions');
+            const canProjectQr = isAdmin || !perms || hasEventPermission(perms, 'ProjectLiveQr');
+            const canManageRegs =
+              isAdmin || !perms || hasEventPermission(perms, 'ManageRegistrationsAndAppeals');
+            const canManageVip = isAdmin || !perms || hasEventPermission(perms, 'ManageVip');
+            const canOpenManageHub = canManageRegs || canManageVip || canManagePermissions;
+            const hasOverflowMenu =
+              !isCancelled &&
+              ((isApproved && (canEdit || canManageRegs)) ||
+                ((isDraftOrRejected || isPending) && canManagePermissions) ||
+                isApproved ||
+                isCompleted ||
+                ((isDraftOrRejected || isPending || isApproved) && canEdit));
             const isMenuOpen = openMenuId === ev.id;
             const needsScanners = isApproved && ev.assignedScannerCount === 0;
 
@@ -568,10 +590,16 @@ export function OrganizerEventsPage() {
               >
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone={statusTone[ev.status]}>{ev.status}</Badge>
+                    <Badge tone={statusTone[ev.status]}>{getEventStatusLabel(ev.status)}</Badge>
                     <Badge tone="brand">+{ev.drlPoints} ĐRL</Badge>
+                    {(ev.vipCapacity ?? 0) > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300">
+                        <Crown className="h-3 w-3 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                        VIP: {ev.vipOccupiedCount ?? 0}/{ev.vipCapacity} ghế
+                      </span>
+                    )}
                     {ev.semesterCode && <Badge tone="neutral">{ev.semesterCode}</Badge>}
-                    {ev.requireCheckOut && <Badge tone="warning">Có Check-out</Badge>}
+                    {ev.requireCheckOut && <Badge tone="warning">Điểm danh 2 lượt</Badge>}
                     <span className="text-xs font-medium text-[#7A7068] dark:text-[#9C9289]">
                       {ev.facultyName}
                     </span>
@@ -610,7 +638,7 @@ export function OrganizerEventsPage() {
                 {/* Action Hierarchy: 1 Primary CTA + max 1-2 Secondary + Overflow Menu */}
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
                   {/* Draft / Rejected */}
-                  {isDraftOrRejected && (
+                  {isDraftOrRejected && canEdit && (
                     <>
                       <Button
                         size="sm"
@@ -630,67 +658,81 @@ export function OrganizerEventsPage() {
                   {/* Pending */}
                   {isPending && (
                     <>
-                      <Button variant="outline" size="sm" onClick={() => void openEditModal(ev.id)}>
-                        <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                        Chỉnh sửa đề xuất
-                      </Button>
-                      <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
-                        <Button variant="outline" size="sm">
-                          <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                          Danh sách & Khảo sát
+                      {canEdit && (
+                        <Button variant="outline" size="sm" onClick={() => void openEditModal(ev.id)}>
+                          <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Chỉnh sửa đề xuất
                         </Button>
-                      </Link>
+                      )}
+                      {canOpenManageHub && (
+                        <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
+                          <Button variant="outline" size="sm">
+                            <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                            Danh sách & Khảo sát
+                          </Button>
+                        </Link>
+                      )}
                     </>
                   )}
 
                   {/* Approved */}
                   {isApproved && (
                     <>
-                      <Link to={`${routePrefix}/events/${ev.id}/live-qr`}>
-                        <Button size="sm">
-                          <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
-                          Chiếu QR Hội trường
+                      {canProjectQr && (
+                        <Link to={`${routePrefix}/events/${ev.id}/live-qr`}>
+                          <Button size="sm">
+                            <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+                            Chiếu QR Hội trường
+                          </Button>
+                        </Link>
+                      )}
+                      {canOpenManageHub && (
+                        <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
+                          <Button variant="outline" size="sm">
+                            <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                            Danh sách & Điểm danh ({ev.registeredCount})
+                          </Button>
+                        </Link>
+                      )}
+                      {canManagePermissions && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void openScannerAssignModal(ev)}
+                          className={cn(
+                            needsScanners &&
+                              'border-[#F36F21]/50 bg-[#FFF5EE] text-[#B84308] hover:bg-[#FDEEE3] dark:border-[#F36F21]/50 dark:bg-[#F36F21]/15 dark:text-[#FF944D] dark:hover:bg-[#F36F21]/25'
+                          )}
+                        >
+                          <ScanLine className="h-3.5 w-3.5 text-[#F36F21]" aria-hidden="true" />
+                          Phân công Soát vé ({ev.assignedScannerCount})
                         </Button>
-                      </Link>
-                      <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
-                        <Button variant="outline" size="sm">
-                          <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                          Danh sách & Điểm danh ({ev.registeredCount})
-                        </Button>
-                      </Link>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => void openScannerAssignModal(ev)}
-                        className={cn(
-                          needsScanners &&
-                            'border-[#F36F21]/50 bg-[#FFF5EE] text-[#B84308] hover:bg-[#FDEEE3] dark:border-[#F36F21]/50 dark:bg-[#F36F21]/15 dark:text-[#FF944D] dark:hover:bg-[#F36F21]/25'
-                        )}
-                      >
-                        <ScanLine className="h-3.5 w-3.5 text-[#F36F21]" aria-hidden="true" />
-                        Phân công Soát vé ({ev.assignedScannerCount})
-                      </Button>
+                      )}
                     </>
                   )}
 
                   {/* Completed */}
                   {isCompleted && (
                     <>
-                      <Button size="sm" onClick={() => void handleExportExcel(ev.id, ev.title)}>
-                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        Xuất Excel ĐRL
-                      </Button>
-                      <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
-                        <Button variant="outline" size="sm">
-                          <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                          Kết quả & Khảo sát
+                      {canManageRegs && (
+                        <Button size="sm" onClick={() => void handleExportExcel(ev.id, ev.title)}>
+                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                          Xuất Excel ĐRL
                         </Button>
-                      </Link>
+                      )}
+                      {canOpenManageHub && (
+                        <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
+                          <Button variant="outline" size="sm">
+                            <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                            Kết quả & Khảo sát
+                          </Button>
+                        </Link>
+                      )}
                     </>
                   )}
 
                   {/* Cancelled */}
-                  {isCancelled && (
+                  {isCancelled && canOpenManageHub && (
                     <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
                       <Button variant="outline" size="sm">
                         <Users className="h-3.5 w-3.5" aria-hidden="true" />
@@ -723,34 +765,38 @@ export function OrganizerEventsPage() {
                         >
                           {isApproved && (
                             <>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  void openEditModal(ev.id);
-                                }}
-                                className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#3F3832] transition-colors hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C] dark:hover:text-[#FAF6F3]"
-                              >
-                                <Edit3 className="h-3.5 w-3.5 text-[#7A7068]" aria-hidden="true" />
-                                Chỉnh sửa sự kiện
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  void handleExportExcel(ev.id, ev.title);
-                                }}
-                                className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#3F3832] transition-colors hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C] dark:hover:text-[#FAF6F3]"
-                              >
-                                <Download className="h-3.5 w-3.5 text-[#7A7068]" aria-hidden="true" />
-                                Xuất Excel ĐRL
-                              </button>
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    void openEditModal(ev.id);
+                                  }}
+                                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#3F3832] transition-colors hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C] dark:hover:text-[#FAF6F3]"
+                                >
+                                  <Edit3 className="h-3.5 w-3.5 text-[#7A7068]" aria-hidden="true" />
+                                  Chỉnh sửa sự kiện
+                                </button>
+                              )}
+                              {canManageRegs && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    void handleExportExcel(ev.id, ev.title);
+                                  }}
+                                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#3F3832] transition-colors hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C] dark:hover:text-[#FAF6F3]"
+                                >
+                                  <Download className="h-3.5 w-3.5 text-[#7A7068]" aria-hidden="true" />
+                                  Xuất Excel ĐRL
+                                </button>
+                              )}
                             </>
                           )}
 
-                          {(isDraftOrRejected || isPending) && (
+                          {(isDraftOrRejected || isPending) && canManagePermissions && (
                             <button
                               type="button"
                               role="menuitem"
@@ -777,7 +823,7 @@ export function OrganizerEventsPage() {
                             </Link>
                           )}
 
-                          {(isDraftOrRejected || isPending || isApproved) && (
+                          {(isDraftOrRejected || isPending || isApproved) && canEdit && (
                             <>
                               <div className="my-1 border-t border-[#EFEAE4] dark:border-[#2B2623]" />
                               <button
@@ -845,7 +891,7 @@ export function OrganizerEventsPage() {
               <SkeletonRow variant="card" count={2} />
             ) : assignableScanners.length === 0 ? (
               <p className="rounded-xl bg-[#F7F4F0] p-4 text-center text-xs text-[#7A7068] dark:bg-[#211E1B] dark:text-[#9C9289]">
-                Chưa có tài khoản Người Soát Vé (TicketScanner) đang hoạt động trong hệ thống.
+                Chưa có tài khoản Người Soát Vé đang hoạt động trong hệ thống.
               </p>
             ) : (
               <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
@@ -1158,10 +1204,10 @@ export function OrganizerEventsPage() {
                   heightClass="h-60"
                 />
 
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                      Latitude (GPS)
+                      Vĩ độ (GPS)
                     </label>
                     <input
                       type="number"
@@ -1173,7 +1219,7 @@ export function OrganizerEventsPage() {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                      Longitude (GPS)
+                      Kinh độ (GPS)
                     </label>
                     <input
                       type="number"
@@ -1183,9 +1229,12 @@ export function OrganizerEventsPage() {
                       className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm text-[#181512] dark:border-[#38322D] dark:bg-[#1B1917] dark:text-[#FAF6F3]"
                     />
                   </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                      Sức chứa *
+                      Sức chứa Sinh viên *
                     </label>
                     <input
                       type="number"
@@ -1195,6 +1244,27 @@ export function OrganizerEventsPage() {
                       onChange={(e) => setForm({ ...form, maxCapacity: e.target.value })}
                       className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm text-[#181512] dark:border-[#38322D] dark:bg-[#1B1917] dark:text-[#FAF6F3]"
                     />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="event-vip-capacity-input"
+                      className="mb-1 flex items-center gap-1 text-xs font-semibold text-amber-800 dark:text-amber-300"
+                    >
+                      <Crown className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                      Quỹ ghế Khách VIP / Đại biểu
+                    </label>
+                    <input
+                      id="event-vip-capacity-input"
+                      type="number"
+                      min={0}
+                      max={500}
+                      value={form.vipCapacity}
+                      onChange={(e) => setForm({ ...form, vipCapacity: e.target.value })}
+                      className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-[#181512] focus:border-amber-500 focus:outline-none dark:border-amber-600/50 dark:bg-[#1B1917] dark:text-[#FAF6F3]"
+                    />
+                    <p className="mt-1 text-[11px] leading-snug text-[#7A7068] dark:text-[#9C9289]">
+                      Tách riêng khỏi quỹ ghế sinh viên phổ thông (nhập 0 nếu không có khu VIP)
+                    </p>
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
@@ -1216,7 +1286,7 @@ export function OrganizerEventsPage() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                    Ảnh Poster sự kiện (URL hoặc Upload)
+                    Ảnh bìa sự kiện (Đường dẫn hoặc Tải ảnh)
                   </label>
                   <div className="flex gap-2">
                     <input
@@ -1247,7 +1317,7 @@ export function OrganizerEventsPage() {
                       onChange={(e) => setForm({ ...form, requireCheckOut: e.target.checked })}
                       className="h-4 w-4 rounded border-[#E2DAD1] text-[#F36F21]"
                     />
-                    Yêu cầu Check-out cuối sự kiện (2 chiều)
+                    Yêu cầu điểm danh ra cuối sự kiện (2 lượt)
                   </label>
                 </div>
               </div>
@@ -1271,7 +1341,7 @@ export function OrganizerEventsPage() {
                     }}
                   >
                     <FileText className="h-4 w-4" />
-                    Lưu nháp (Draft)
+                    Lưu bản nháp
                   </Button>
                 )}
                 <Button

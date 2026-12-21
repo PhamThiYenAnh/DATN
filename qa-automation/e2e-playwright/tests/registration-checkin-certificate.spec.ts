@@ -40,7 +40,7 @@ test.describe('4-Role E2E Journey: Student Register -> TicketScanner Inspect & C
       await studentPage.goto(`/events/${event.id}`);
       await expect(studentPage.getByRole('heading', { name: event.title })).toBeVisible();
       await studentPage.getByRole('button', { name: /Đăng ký tham gia/i }).click();
-      await expect(studentPage.getByText(/Trạng thái của bạn:\s*Confirmed/i)).toBeVisible({
+      await expect(studentPage.getByText(/Trạng thái của bạn:\s*(Đã xác nhận|Confirmed)/i)).toBeVisible({
         timeout: 15_000,
       });
 

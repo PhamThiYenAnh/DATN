@@ -23,6 +23,8 @@ public class RegistrationService : IRegistrationService
     private readonly IDateTimeProvider _clock;
     private readonly IValidator<RegisterEventRequest> _registerValidator;
     private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly IEventPermissionService? _permissionService;
+    private readonly IEventVipGuestRepository? _vipGuestRepository;
 
     public RegistrationService(
         IEventRepository eventRepository,
@@ -33,7 +35,9 @@ public class RegistrationService : IRegistrationService
         IUnitOfWork unitOfWork,
         IDateTimeProvider clock,
         IValidator<RegisterEventRequest> registerValidator,
-        IRealtimeNotifier? realtimeNotifier = null)
+        IRealtimeNotifier? realtimeNotifier = null,
+        IEventPermissionService? permissionService = null,
+        IEventVipGuestRepository? vipGuestRepository = null)
     {
         _eventRepository = eventRepository;
         _registrationRepository = registrationRepository;
@@ -44,6 +48,8 @@ public class RegistrationService : IRegistrationService
         _clock = clock;
         _registerValidator = registerValidator;
         _realtimeNotifier = realtimeNotifier ?? NoOpRealtimeNotifier.Instance;
+        _permissionService = permissionService;
+        _vipGuestRepository = vipGuestRepository;
     }
 
     public async Task<RegistrationDto> RegisterAsync(
@@ -263,19 +269,40 @@ public class RegistrationService : IRegistrationService
         var ev = await _eventRepository.GetByIdAsync(eventId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
 
-        await EventOwnershipHelper.EnsureCanManageEventAsync(
-            ev,
-            actorUserId,
-            actorRole,
-            _userRepository,
-            "Bạn không có quyền xem danh sách đăng ký của sự kiện thuộc Chủ nhiệm khác.",
-            "FORBIDDEN_EVENT",
-            cancellationToken);
+        if (_permissionService is not null)
+        {
+            await _permissionService.EnsureAnyPermissionAsync(
+                ev,
+                actorUserId,
+                actorRole,
+                EventPermission.ManageRegistrationsAndAppeals | EventPermission.ManageVip,
+                "Bạn không có quyền xem danh sách đăng ký của sự kiện này.",
+                "FORBIDDEN_EVENT",
+                cancellationToken);
+        }
+        else
+        {
+            await EventOwnershipHelper.EnsureCanManageEventAsync(
+                ev,
+                actorUserId,
+                actorRole,
+                _userRepository,
+                "Bạn không có quyền xem danh sách đăng ký của sự kiện thuộc Chủ nhiệm khác.",
+                "FORBIDDEN_EVENT",
+                cancellationToken);
+        }
 
         var allRegs = await _registrationRepository.GetByEventIdAsync(eventId, null, cancellationToken);
         var filtered = string.IsNullOrWhiteSpace(studentCodeSearch)
             ? allRegs
             : await _registrationRepository.GetByEventIdAsync(eventId, studentCodeSearch, cancellationToken);
+
+        var externalVipCount = _vipGuestRepository is not null
+            ? await _vipGuestRepository.CountActiveByEventIdAsync(eventId, cancellationToken)
+            : 0;
+        var studentVipCount = allRegs.Count(r =>
+            r.Tier == TicketTier.Vip &&
+            r.Status is RegistrationStatus.Confirmed or RegistrationStatus.Attended);
 
         return new EventRegistrationsSummaryDto(
             ev.Id,
@@ -297,7 +324,11 @@ public class RegistrationService : IRegistrationService
                 r.TicketCode,
                 r.RegisteredAt,
                 r.CheckIn?.CheckInTime,
-                r.CheckIn?.CheckOutTime)).ToList());
+                r.CheckIn?.CheckOutTime,
+                r.Tier,
+                r.SeatLabel)).ToList(),
+            VipCapacity: ev.VipCapacity,
+            VipOccupiedCount: externalVipCount + studentVipCount);
     }
 
     private static string GenerateTicketCode(DateTimeOffset utcNow)
@@ -328,5 +359,7 @@ public class RegistrationService : IRegistrationService
         r.UpdatedAt,
         r.AbsenceAppeal?.Id,
         r.AbsenceAppeal?.Status,
-        r.AbsenceAppeal?.ReviewNote);
+        r.AbsenceAppeal?.ReviewNote,
+        r.Tier,
+        r.SeatLabel);
 }
