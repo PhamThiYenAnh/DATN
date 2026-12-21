@@ -22,6 +22,73 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("StudentEvent.Domain.Entities.AbsenceAppeal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DeductedPointsToRefund")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(15);
+
+                    b.Property<string>("EvidenceUrl")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid>("RegistrationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RegistrationId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_absence_appeals_registration_id");
+
+                    b.HasIndex("ReviewedByUserId");
+
+                    b.HasIndex("StudentId");
+
+                    b.HasIndex("Status", "CreatedAt")
+                        .HasDatabaseName("IX_absence_appeals_status_created_at");
+
+                    b.ToTable("absence_appeals", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_absence_appeals_refund_points", "\"DeductedPointsToRefund\" >= 0 AND \"DeductedPointsToRefund\" <= 100");
+                        });
+                });
+
             modelBuilder.Entity("StudentEvent.Domain.Entities.Certificate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -89,6 +156,16 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("DeviceFingerprintHash")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double?>("GpsAccuracyMeters")
+                        .HasColumnType("double precision");
+
                     b.Property<double?>("Latitude")
                         .HasColumnType("double precision");
 
@@ -109,6 +186,13 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                     b.HasIndex("RegistrationId")
                         .IsUnique()
                         .HasDatabaseName("UX_check_ins_registration_id");
+
+                    b.HasIndex("VerifiedByUserId");
+
+                    b.HasIndex("EventId", "DeviceFingerprintHash")
+                        .IsUnique()
+                        .HasDatabaseName("UX_check_ins_event_device_fingerprint")
+                        .HasFilter("\"DeviceFingerprintHash\" IS NOT NULL");
 
                     b.ToTable("check_ins", (string)null);
                 });
@@ -186,6 +270,9 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("EndTime")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid>("FacultyId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("HmacSecretKey")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -202,11 +289,11 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                     b.Property<double?>("Longitude")
                         .HasColumnType("double precision");
 
+                    b.Property<Guid>("ManagerUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("MaxCapacity")
                         .HasColumnType("integer");
-
-                    b.Property<Guid>("OrganizationId")
-                        .HasColumnType("uuid");
 
                     b.Property<string>("PosterUrl")
                         .HasMaxLength(500)
@@ -234,6 +321,9 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
+
+                    b.Property<Guid?>("SemesterId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("StartTime")
                         .HasColumnType("timestamp with time zone");
@@ -263,7 +353,14 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("DrlCategoryId");
 
-                    b.HasIndex("OrganizationId");
+                    b.HasIndex("FacultyId")
+                        .HasDatabaseName("IX_events_faculty_id");
+
+                    b.HasIndex("ManagerUserId")
+                        .HasDatabaseName("IX_events_manager_user_id");
+
+                    b.HasIndex("SemesterId")
+                        .HasDatabaseName("IX_events_semester_id");
 
                     b.HasIndex("StartTime")
                         .HasDatabaseName("IX_events_start_time");
@@ -283,6 +380,79 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("StudentEvent.Domain.Entities.EventApprovalLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId")
+                        .HasDatabaseName("IX_event_approval_logs_actor_user_id");
+
+                    b.HasIndex("EventId", "CreatedAt")
+                        .HasDatabaseName("IX_event_approval_logs_event_id_created_at");
+
+                    b.ToTable("event_approval_logs", (string)null);
+                });
+
+            modelBuilder.Entity("StudentEvent.Domain.Entities.EventScannerAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AssignedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ScannerUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssignedByUserId");
+
+                    b.HasIndex("ScannerUserId")
+                        .HasDatabaseName("IX_event_scanner_assignments_scanner_user_id");
+
+                    b.HasIndex("EventId", "ScannerUserId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_event_scanner_assignments_event_scanner");
+
+                    b.ToTable("event_scanner_assignments", (string)null);
+                });
+
             modelBuilder.Entity("StudentEvent.Domain.Entities.Faculty", b =>
                 {
                     b.Property<Guid>("Id")
@@ -294,12 +464,21 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<string>("ContactEmail")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Description")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -318,6 +497,36 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                     b.ToTable("faculties", (string)null);
                 });
 
+            modelBuilder.Entity("StudentEvent.Domain.Entities.FacultyFollower", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FacultyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StudentId")
+                        .HasDatabaseName("IX_faculty_followers_student_id");
+
+                    b.HasIndex("FacultyId", "StudentId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_faculty_followers_faculty_student");
+
+                    b.ToTable("faculty_followers", (string)null);
+                });
+
             modelBuilder.Entity("StudentEvent.Domain.Entities.Feedback", b =>
                 {
                     b.Property<Guid>("Id")
@@ -330,6 +539,11 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsAnonymous")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<int>("Rating")
                         .HasColumnType("integer");
@@ -402,59 +616,6 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                     b.ToTable("notifications", (string)null);
                 });
 
-            modelBuilder.Entity("StudentEvent.Domain.Entities.Organization", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Code")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)");
-
-                    b.Property<string>("ContactEmail")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Description")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)");
-
-                    b.Property<Guid?>("FacultyId")
-                        .HasColumnType("uuid");
-
-                    b.Property<bool>("IsActive")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(true);
-
-                    b.Property<string>("LogoUrl")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.Property<DateTimeOffset?>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Code")
-                        .IsUnique()
-                        .HasDatabaseName("UX_organizations_code");
-
-                    b.HasIndex("FacultyId");
-
-                    b.ToTable("organizations", (string)null);
-                });
-
             modelBuilder.Entity("StudentEvent.Domain.Entities.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -515,11 +676,6 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("RegisteredAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("RoleType")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -553,6 +709,169 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_registrations_event_status_registered_at");
 
                     b.ToTable("registrations", (string)null);
+                });
+
+            modelBuilder.Entity("StudentEvent.Domain.Entities.ReputationLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Delta")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("ReasonType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid?>("RegistrationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("ScoreAfter")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EventId");
+
+                    b.HasIndex("RegistrationId", "ReasonType")
+                        .HasDatabaseName("IX_reputation_logs_registration_id_reason_type");
+
+                    b.HasIndex("UserId", "CreatedAt")
+                        .HasDatabaseName("IX_reputation_logs_user_id_created_at");
+
+                    b.ToTable("reputation_logs", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_reputation_logs_score_after", "\"ScoreAfter\" >= 0 AND \"ScoreAfter\" <= 100");
+                        });
+                });
+
+            modelBuilder.Entity("StudentEvent.Domain.Entities.Semester", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("EndDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsCurrent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("IsLocked")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset>("StartDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("UX_semesters_code");
+
+                    b.HasIndex("IsCurrent")
+                        .IsUnique()
+                        .HasDatabaseName("UX_semesters_is_current_true")
+                        .HasFilter("\"IsCurrent\" = TRUE");
+
+                    b.ToTable("semesters", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_semesters_date_range", "\"EndDate\" > \"StartDate\"");
+                        });
+                });
+
+            modelBuilder.Entity("StudentEvent.Domain.Entities.SuspiciousCheckInLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<double?>("AccuracyMeters")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("AttemptType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DetailMessage")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("DeviceFingerprintHash")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<double?>("DistanceMeters")
+                        .HasColumnType("double precision");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double?>("Latitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("Longitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StudentId")
+                        .HasDatabaseName("IX_suspicious_check_in_logs_student_id");
+
+                    b.HasIndex("EventId", "CreatedAt")
+                        .HasDatabaseName("IX_suspicious_check_in_logs_event_created_at");
+
+                    b.ToTable("suspicious_check_in_logs", (string)null);
                 });
 
             modelBuilder.Entity("StudentEvent.Domain.Entities.User", b =>
@@ -589,13 +908,17 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("LockedUntil")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid?>("OrganizationId")
-                        .HasColumnType("uuid");
-
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");
+
+                    b.Property<DateTimeOffset?>("PasswordResetExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PasswordResetTokenHash")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
 
                     b.Property<string>("PhoneNumber")
                         .HasMaxLength(25)
@@ -626,8 +949,6 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("FacultyId");
 
-                    b.HasIndex("OrganizationId");
-
                     b.HasIndex("StudentCode")
                         .IsUnique()
                         .HasDatabaseName("UX_users_student_code")
@@ -637,6 +958,32 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_users_reputation_score", "\"ReputationScore\" >= 0 AND \"ReputationScore\" <= 100");
                         });
+                });
+
+            modelBuilder.Entity("StudentEvent.Domain.Entities.AbsenceAppeal", b =>
+                {
+                    b.HasOne("StudentEvent.Domain.Entities.Registration", "Registration")
+                        .WithOne("AbsenceAppeal")
+                        .HasForeignKey("StudentEvent.Domain.Entities.AbsenceAppeal", "RegistrationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StudentEvent.Domain.Entities.User", "ReviewedByUser")
+                        .WithMany()
+                        .HasForeignKey("ReviewedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("StudentEvent.Domain.Entities.User", "Student")
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Registration");
+
+                    b.Navigation("ReviewedByUser");
+
+                    b.Navigation("Student");
                 });
 
             modelBuilder.Entity("StudentEvent.Domain.Entities.Certificate", b =>
@@ -652,13 +999,28 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("StudentEvent.Domain.Entities.CheckIn", b =>
                 {
+                    b.HasOne("StudentEvent.Domain.Entities.Event", "Event")
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("StudentEvent.Domain.Entities.Registration", "Registration")
                         .WithOne("CheckIn")
                         .HasForeignKey("StudentEvent.Domain.Entities.CheckIn", "RegistrationId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("StudentEvent.Domain.Entities.User", "VerifiedByUser")
+                        .WithMany()
+                        .HasForeignKey("VerifiedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Event");
+
                     b.Navigation("Registration");
+
+                    b.Navigation("VerifiedByUser");
                 });
 
             modelBuilder.Entity("StudentEvent.Domain.Entities.Event", b =>
@@ -675,17 +1037,97 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("StudentEvent.Domain.Entities.Organization", "Organization")
+                    b.HasOne("StudentEvent.Domain.Entities.Faculty", "Faculty")
                         .WithMany("Events")
-                        .HasForeignKey("OrganizationId")
+                        .HasForeignKey("FacultyId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("StudentEvent.Domain.Entities.User", "ManagerUser")
+                        .WithMany("ManagedEvents")
+                        .HasForeignKey("ManagerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StudentEvent.Domain.Entities.Semester", "Semester")
+                        .WithMany("Events")
+                        .HasForeignKey("SemesterId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("CreatedByUser");
 
                     b.Navigation("DrlCategory");
 
-                    b.Navigation("Organization");
+                    b.Navigation("Faculty");
+
+                    b.Navigation("ManagerUser");
+
+                    b.Navigation("Semester");
+                });
+
+            modelBuilder.Entity("StudentEvent.Domain.Entities.EventApprovalLog", b =>
+                {
+                    b.HasOne("StudentEvent.Domain.Entities.User", "ActorUser")
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StudentEvent.Domain.Entities.Event", "Event")
+                        .WithMany("ApprovalLogs")
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ActorUser");
+
+                    b.Navigation("Event");
+                });
+
+            modelBuilder.Entity("StudentEvent.Domain.Entities.EventScannerAssignment", b =>
+                {
+                    b.HasOne("StudentEvent.Domain.Entities.User", "AssignedByUser")
+                        .WithMany()
+                        .HasForeignKey("AssignedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StudentEvent.Domain.Entities.Event", "Event")
+                        .WithMany("ScannerAssignments")
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("StudentEvent.Domain.Entities.User", "ScannerUser")
+                        .WithMany("ScannerAssignments")
+                        .HasForeignKey("ScannerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AssignedByUser");
+
+                    b.Navigation("Event");
+
+                    b.Navigation("ScannerUser");
+                });
+
+            modelBuilder.Entity("StudentEvent.Domain.Entities.FacultyFollower", b =>
+                {
+                    b.HasOne("StudentEvent.Domain.Entities.Faculty", "Faculty")
+                        .WithMany("Followers")
+                        .HasForeignKey("FacultyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("StudentEvent.Domain.Entities.User", "Student")
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Faculty");
+
+                    b.Navigation("Student");
                 });
 
             modelBuilder.Entity("StudentEvent.Domain.Entities.Feedback", b =>
@@ -708,16 +1150,6 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
-                });
-
-            modelBuilder.Entity("StudentEvent.Domain.Entities.Organization", b =>
-                {
-                    b.HasOne("StudentEvent.Domain.Entities.Faculty", "Faculty")
-                        .WithMany("Organizations")
-                        .HasForeignKey("FacultyId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.Navigation("Faculty");
                 });
 
             modelBuilder.Entity("StudentEvent.Domain.Entities.RefreshToken", b =>
@@ -750,6 +1182,50 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                     b.Navigation("Student");
                 });
 
+            modelBuilder.Entity("StudentEvent.Domain.Entities.ReputationLog", b =>
+                {
+                    b.HasOne("StudentEvent.Domain.Entities.Event", "Event")
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("StudentEvent.Domain.Entities.Registration", "Registration")
+                        .WithMany()
+                        .HasForeignKey("RegistrationId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("StudentEvent.Domain.Entities.User", "User")
+                        .WithMany("ReputationLogs")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Event");
+
+                    b.Navigation("Registration");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("StudentEvent.Domain.Entities.SuspiciousCheckInLog", b =>
+                {
+                    b.HasOne("StudentEvent.Domain.Entities.Event", "Event")
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("StudentEvent.Domain.Entities.User", "Student")
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Event");
+
+                    b.Navigation("Student");
+                });
+
             modelBuilder.Entity("StudentEvent.Domain.Entities.User", b =>
                 {
                     b.HasOne("StudentEvent.Domain.Entities.Faculty", "Faculty")
@@ -757,14 +1233,7 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                         .HasForeignKey("FacultyId")
                         .OnDelete(DeleteBehavior.SetNull);
 
-                    b.HasOne("StudentEvent.Domain.Entities.Organization", "Organization")
-                        .WithMany("Organizers")
-                        .HasForeignKey("OrganizationId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
                     b.Navigation("Faculty");
-
-                    b.Navigation("Organization");
                 });
 
             modelBuilder.Entity("StudentEvent.Domain.Entities.DrlCategory", b =>
@@ -774,25 +1243,26 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("StudentEvent.Domain.Entities.Event", b =>
                 {
+                    b.Navigation("ApprovalLogs");
+
                     b.Navigation("Registrations");
+
+                    b.Navigation("ScannerAssignments");
                 });
 
             modelBuilder.Entity("StudentEvent.Domain.Entities.Faculty", b =>
                 {
-                    b.Navigation("Organizations");
+                    b.Navigation("Events");
+
+                    b.Navigation("Followers");
 
                     b.Navigation("Users");
                 });
 
-            modelBuilder.Entity("StudentEvent.Domain.Entities.Organization", b =>
-                {
-                    b.Navigation("Events");
-
-                    b.Navigation("Organizers");
-                });
-
             modelBuilder.Entity("StudentEvent.Domain.Entities.Registration", b =>
                 {
+                    b.Navigation("AbsenceAppeal");
+
                     b.Navigation("Certificate");
 
                     b.Navigation("CheckIn");
@@ -800,15 +1270,26 @@ namespace StudentEvent.Infrastructure.Persistence.Migrations
                     b.Navigation("Feedback");
                 });
 
+            modelBuilder.Entity("StudentEvent.Domain.Entities.Semester", b =>
+                {
+                    b.Navigation("Events");
+                });
+
             modelBuilder.Entity("StudentEvent.Domain.Entities.User", b =>
                 {
                     b.Navigation("CreatedEvents");
+
+                    b.Navigation("ManagedEvents");
 
                     b.Navigation("Notifications");
 
                     b.Navigation("RefreshTokens");
 
                     b.Navigation("Registrations");
+
+                    b.Navigation("ReputationLogs");
+
+                    b.Navigation("ScannerAssignments");
                 });
 #pragma warning restore 612, 618
         }

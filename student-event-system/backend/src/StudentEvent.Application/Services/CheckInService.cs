@@ -12,6 +12,8 @@ public interface ICheckInService
 {
     Task<DynamicQrResponseDto> GetDynamicQrAsync(
         Guid eventId,
+        Guid actorUserId,
+        UserRole actorRole,
         DynamicQrCheckType checkType,
         CancellationToken cancellationToken = default);
 
@@ -20,60 +22,113 @@ public interface ICheckInService
         ScanDynamicQrRequest request,
         CancellationToken cancellationToken = default);
 
+    Task<TicketInspectionDto> InspectTicketAsync(
+        Guid staffUserId,
+        UserRole staffRole,
+        Guid eventId,
+        string query,
+        CancellationToken cancellationToken = default);
+
+    Task<CheckInActionResultDto> ConfirmScanAsync(
+        Guid staffUserId,
+        UserRole staffRole,
+        ConfirmScanRequest request,
+        CancellationToken cancellationToken = default);
+
     Task<CheckInActionResultDto> ScanTicketOrManualAsync(
         Guid staffUserId,
+        UserRole staffRole,
         ScanTicketRequest request,
         CancellationToken cancellationToken = default);
 
     Task<EventAttendanceSummaryDto> GetEventAttendanceAsync(
         Guid eventId,
+        Guid actorUserId,
+        UserRole actorRole,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<SuspiciousCheckInLogDto>> GetSuspiciousCheckInsAsync(
+        Guid eventId,
+        Guid actorUserId,
+        UserRole actorRole,
         CancellationToken cancellationToken = default);
 }
 
 public class CheckInService : ICheckInService
 {
+    private const int AttendedReputationBonus = 5;
+    private const int MaxReputationScore = 100;
+    private const int UnlockReputationThreshold = 55;
+    private const double MaxAllowedGpsAccuracyMeters = 250.0;
+
     private readonly IEventRepository _eventRepository;
+    private readonly IEventScannerAssignmentRepository _scannerAssignmentRepository;
     private readonly IRegistrationRepository _registrationRepository;
     private readonly ICheckInRepository _checkInRepository;
     private readonly IUserRepository _userRepository;
     private readonly INotificationRepository _notificationRepository;
+    private readonly IReputationLogRepository _reputationLogRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IQrSecurityService _qrSecurityService;
     private readonly IDateTimeProvider _clock;
     private readonly IValidator<ScanDynamicQrRequest> _scanDynamicValidator;
     private readonly IValidator<ScanTicketRequest> _scanTicketValidator;
+    private readonly IValidator<ConfirmScanRequest> _confirmScanValidator;
+    private readonly IRealtimeNotifier _realtimeNotifier;
+    private readonly ISuspiciousCheckInLogRepository? _suspiciousLogRepository;
 
     public CheckInService(
         IEventRepository eventRepository,
+        IEventScannerAssignmentRepository scannerAssignmentRepository,
         IRegistrationRepository registrationRepository,
         ICheckInRepository checkInRepository,
         IUserRepository userRepository,
         INotificationRepository notificationRepository,
+        IReputationLogRepository reputationLogRepository,
         IUnitOfWork unitOfWork,
         IQrSecurityService qrSecurityService,
         IDateTimeProvider clock,
         IValidator<ScanDynamicQrRequest> scanDynamicValidator,
-        IValidator<ScanTicketRequest> scanTicketValidator)
+        IValidator<ScanTicketRequest> scanTicketValidator,
+        IValidator<ConfirmScanRequest> confirmScanValidator,
+        IRealtimeNotifier? realtimeNotifier = null,
+        ISuspiciousCheckInLogRepository? suspiciousLogRepository = null)
     {
         _eventRepository = eventRepository;
+        _scannerAssignmentRepository = scannerAssignmentRepository;
         _registrationRepository = registrationRepository;
         _checkInRepository = checkInRepository;
         _userRepository = userRepository;
         _notificationRepository = notificationRepository;
+        _reputationLogRepository = reputationLogRepository;
         _unitOfWork = unitOfWork;
         _qrSecurityService = qrSecurityService;
         _clock = clock;
         _scanDynamicValidator = scanDynamicValidator;
         _scanTicketValidator = scanTicketValidator;
+        _confirmScanValidator = confirmScanValidator;
+        _realtimeNotifier = realtimeNotifier ?? NoOpRealtimeNotifier.Instance;
+        _suspiciousLogRepository = suspiciousLogRepository;
     }
 
     public async Task<DynamicQrResponseDto> GetDynamicQrAsync(
         Guid eventId,
+        Guid actorUserId,
+        UserRole actorRole,
         DynamicQrCheckType checkType,
         CancellationToken cancellationToken = default)
     {
         var ev = await _eventRepository.GetByIdAsync(eventId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
+
+        await EventOwnershipHelper.EnsureCanManageEventAsync(
+            ev,
+            actorUserId,
+            actorRole,
+            _userRepository,
+            "Bạn không phải Chủ nhiệm phụ trách sự kiện này để chiếu mã QR động.",
+            "FORBIDDEN_EVENT",
+            cancellationToken);
 
         if (ev.Status != EventStatus.Approved && ev.Status != EventStatus.Completed)
         {
@@ -130,6 +185,10 @@ public class CheckInService : ICheckInService
             throw new ConflictException(failureReason ?? "Mã QR động không hợp lệ.", "INVALID_DYNAMIC_QR");
         }
 
+        var normalizedFingerprint = string.IsNullOrWhiteSpace(request.DeviceFingerprintHash)
+            ? null
+            : request.DeviceFingerprintHash.Trim();
+
         double? distanceMeters = null;
         if (ev.Latitude.HasValue && ev.Longitude.HasValue)
         {
@@ -138,6 +197,25 @@ public class CheckInService : ICheckInService
                 throw new Domain.Exceptions.ValidationException(
                     "Location",
                     "Sự kiện yêu cầu xác thực vị trí GPS. Vui lòng bật định vị trên điện thoại.");
+            }
+
+            if (request.GpsAccuracyMeters.HasValue && request.GpsAccuracyMeters.Value > MaxAllowedGpsAccuracyMeters)
+            {
+                var lowAccuracyMsg =
+                    $"Độ chính xác GPS quá thấp (sai số ±{request.GpsAccuracyMeters.Value:F0}m > {MaxAllowedGpsAccuracyMeters:F0}m). Vui lòng bật định vị chính xác cao (High Accuracy) hoặc tới cổng soát vé để nhân sự hỗ trợ.";
+                await RecordSuspiciousAttemptAsync(
+                    ev.Id,
+                    studentId,
+                    SuspiciousCheckInAttemptType.LowGpsAccuracy,
+                    normalizedFingerprint,
+                    request.Latitude,
+                    request.Longitude,
+                    distanceMeters: null,
+                    accuracyMeters: request.GpsAccuracyMeters,
+                    detailMessage: lowAccuracyMsg,
+                    cancellationToken);
+
+                throw new ForbiddenException(lowAccuracyMsg, "GPS_ACCURACY_TOO_LOW");
             }
 
             var isWithin = GpsDistanceCalculator.IsWithinRadius(
@@ -152,9 +230,51 @@ public class CheckInService : ICheckInService
 
             if (!isWithin)
             {
-                throw new ForbiddenException(
-                    $"Bạn đang ở cách địa điểm sự kiện {distanceMeters:F0}m (vượt quá bán kính cho phép {ev.CheckInRadiusMeters}m).",
-                    "OUT_OF_GPS_RADIUS");
+                var outOfRadiusMsg =
+                    $"Bạn đang ở cách địa điểm sự kiện {distanceMeters:F0}m (vượt quá bán kính cho phép {ev.CheckInRadiusMeters}m).";
+                await RecordSuspiciousAttemptAsync(
+                    ev.Id,
+                    studentId,
+                    SuspiciousCheckInAttemptType.OutOfGpsRadius,
+                    normalizedFingerprint,
+                    request.Latitude,
+                    request.Longitude,
+                    distanceMeters: distanceMeters,
+                    accuracyMeters: request.GpsAccuracyMeters,
+                    detailMessage: outOfRadiusMsg,
+                    cancellationToken);
+
+                throw new ForbiddenException(outOfRadiusMsg, "OUT_OF_GPS_RADIUS");
+            }
+        }
+
+        // Anti-Buddy-CheckIn: 1 physical device can only check in 1 student per event
+        if (normalizedFingerprint is not null)
+        {
+            var existingOtherStudentCheckIn = await _checkInRepository.FindByEventAndDeviceOtherStudentAsync(
+                ev.Id,
+                normalizedFingerprint,
+                studentId,
+                cancellationToken);
+
+            if (existingOtherStudentCheckIn is not null)
+            {
+                const string sharedDeviceMsg =
+                    "Thiết bị này đã được dùng để điểm danh cho một sinh viên khác tại sự kiện này. Vui lòng tới cổng soát vé để Người Soát Vé kiểm tra mã vé trực tiếp.";
+
+                await RecordSuspiciousAttemptAsync(
+                    ev.Id,
+                    studentId,
+                    SuspiciousCheckInAttemptType.DeviceSharedAttempt,
+                    normalizedFingerprint,
+                    request.Latitude,
+                    request.Longitude,
+                    distanceMeters: distanceMeters,
+                    accuracyMeters: request.GpsAccuracyMeters,
+                    detailMessage: sharedDeviceMsg,
+                    cancellationToken);
+
+                throw new ForbiddenException(sharedDeviceMsg, "DEVICE_ALREADY_USED_FOR_EVENT");
             }
         }
 
@@ -164,25 +284,314 @@ public class CheckInService : ICheckInService
         var student = await _userRepository.GetByIdAsync(studentId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy sinh viên.", "USER_NOT_FOUND");
 
+        if (!student.IsActive)
+        {
+            throw new ForbiddenException("Tài khoản sinh viên đang bị vô hiệu hóa.", "ACCOUNT_INACTIVE");
+        }
+
+        try
+        {
+            return await ApplyCheckInOrOutAsync(
+                ev,
+                registration,
+                student,
+                checkType,
+                CheckInMethod.DynamicQR,
+                request.Latitude,
+                request.Longitude,
+                verifiedByUserId: null,
+                verifiedByName: null,
+                distanceMeters,
+                normalizedFingerprint,
+                request.GpsAccuracyMeters,
+                cancellationToken);
+        }
+        catch (ForbiddenException ex) when (ex.ErrorCode == "DEVICE_ALREADY_USED_FOR_EVENT" && normalizedFingerprint is not null)
+        {
+            await RecordSuspiciousAttemptAsync(
+                ev.Id,
+                studentId,
+                SuspiciousCheckInAttemptType.DeviceSharedAttempt,
+                normalizedFingerprint,
+                request.Latitude,
+                request.Longitude,
+                distanceMeters: distanceMeters,
+                accuracyMeters: request.GpsAccuracyMeters,
+                detailMessage: ex.Message,
+                cancellationToken);
+
+            throw;
+        }
+    }
+
+    public async Task<TicketInspectionDto> InspectTicketAsync(
+        Guid staffUserId,
+        UserRole staffRole,
+        Guid eventId,
+        string query,
+        CancellationToken cancellationToken = default)
+    {
+        if (eventId == Guid.Empty)
+        {
+            throw new Domain.Exceptions.ValidationException("EventId", "Vui lòng chọn sự kiện cần soát vé.");
+        }
+
+        var trimmedQuery = query?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(trimmedQuery))
+        {
+            throw new Domain.Exceptions.ValidationException("Query", "Vui lòng quét mã QR vé hoặc nhập MSSV cần kiểm tra.");
+        }
+
+        var requestedEvent = await _eventRepository.GetByIdAsync(eventId, cancellationToken)
+            ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
+
+        await EventOwnershipHelper.EnsureCanOperateCheckInDeskAsync(
+            requestedEvent,
+            staffUserId,
+            staffRole,
+            _userRepository,
+            _scannerAssignmentRepository,
+            cancellationToken: cancellationToken);
+
+        var registration = await _registrationRepository.GetByTicketCodeAsync(trimmedQuery, cancellationToken)
+            ?? await _registrationRepository.GetByEventAndStudentCodeAsync(eventId, trimmedQuery.ToUpperInvariant(), cancellationToken)
+            ?? throw new NotFoundException($"Không tìm thấy vé hoặc lượt đăng ký khớp với mã '{trimmedQuery}'.", "TICKET_NOT_FOUND");
+
+        var student = registration.Student
+            ?? await _userRepository.GetByIdWithDetailsAsync(registration.StudentId, cancellationToken)
+            ?? throw new NotFoundException("Không tìm thấy thông tin sinh viên sở hữu vé.", "USER_NOT_FOUND");
+
+        var ticketEvent = registration.Event
+            ?? await _eventRepository.GetByIdAsync(registration.EventId, cancellationToken)
+            ?? requestedEvent;
+
+        var existingCheckIn = registration.CheckIn
+            ?? await _checkInRepository.GetByRegistrationIdAsync(registration.Id, cancellationToken);
+
+        string? verifiedByName = existingCheckIn?.VerifiedByUser?.FullName;
+        if (verifiedByName is null && existingCheckIn?.VerifiedByUserId.HasValue == true)
+        {
+            var verifier = await _userRepository.GetByIdAsync(existingCheckIn.VerifiedByUserId.Value, cancellationToken);
+            verifiedByName = verifier?.FullName;
+        }
+
+        var isAssignedEventMatch = registration.EventId == requestedEvent.Id;
+        var now = _clock.UtcNow;
+
+        TicketVerificationVerdict verdict;
+        string verdictMessage;
+        bool canConfirmCheckIn = false;
+        bool canConfirmCheckOut = false;
+
+        if (!isAssignedEventMatch)
+        {
+            verdict = TicketVerificationVerdict.CancelledOrInvalid;
+            verdictMessage = $"SAI SỰ KIỆN: Vé này thuộc sự kiện \"{ticketEvent.Title}\", không khớp sự kiện đang kiểm soát.";
+        }
+        else if (!student.IsActive)
+        {
+            verdict = TicketVerificationVerdict.CancelledOrInvalid;
+            verdictMessage = "Tài khoản sinh viên hiện đang bị vô hiệu hóa.";
+        }
+        else if (registration.Status == RegistrationStatus.Waitlisted)
+        {
+            verdict = TicketVerificationVerdict.InWaitlist;
+            verdictMessage = "Sinh viên đang ở danh sách chờ (Waitlist), chưa có suất chính thức vào hội trường.";
+        }
+        else if (registration.Status == RegistrationStatus.Cancelled)
+        {
+            verdict = TicketVerificationVerdict.CancelledOrInvalid;
+            verdictMessage = "Vé này đã bị hủy đăng ký trước đó.";
+        }
+        else if (registration.Status == RegistrationStatus.NoShow)
+        {
+            verdict = TicketVerificationVerdict.CancelledOrInvalid;
+            verdictMessage = "Lượt đăng ký này đã bị chốt vắng mặt (No-Show).";
+        }
+        else if (registration.Status == RegistrationStatus.Excused)
+        {
+            verdict = TicketVerificationVerdict.CancelledOrInvalid;
+            verdictMessage = "Lượt đăng ký này đã được duyệt vắng có phép (Excused).";
+        }
+        else if (requestedEvent.Status != EventStatus.Approved)
+        {
+            verdict = TicketVerificationVerdict.CancelledOrInvalid;
+            verdictMessage = "Sự kiện hiện không ở trạng thái mở cổng điểm danh.";
+        }
+        else if (existingCheckIn is null)
+        {
+            var checkInOpenAt = requestedEvent.StartTime.AddMinutes(-60);
+            var checkInCloseAt = requestedEvent.EndTime.AddMinutes(30);
+
+            if (now < checkInOpenAt)
+            {
+                verdict = TicketVerificationVerdict.CancelledOrInvalid;
+                verdictMessage = $"Chưa đến giờ mở cổng Check-in (mở từ {checkInOpenAt.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy}).";
+            }
+            else if (now > checkInCloseAt)
+            {
+                verdict = TicketVerificationVerdict.CancelledOrInvalid;
+                verdictMessage = "Đã quá khung giờ cho phép Check-in của sự kiện này.";
+            }
+            else
+            {
+                verdict = TicketVerificationVerdict.EligibleForCheckIn;
+                verdictMessage = "VÉ HỢP LỆ — Đủ điều kiện xác nhận Check-in cho sinh viên qua cổng.";
+                canConfirmCheckIn = true;
+            }
+        }
+        else if (!requestedEvent.RequireCheckOut || existingCheckIn.CheckOutTime.HasValue || registration.Status == RegistrationStatus.Attended)
+        {
+            verdict = TicketVerificationVerdict.AlreadyCompleted;
+            verdictMessage = existingCheckIn.CheckOutTime.HasValue
+                ? $"Đã hoàn tất Check-in ({existingCheckIn.CheckInTime.ToOffset(TimeSpan.FromHours(7)):HH:mm}) & Check-out ({existingCheckIn.CheckOutTime.Value.ToOffset(TimeSpan.FromHours(7)):HH:mm})."
+                : $"Sinh viên đã hoàn tất điểm danh lúc {existingCheckIn.CheckInTime.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy}.";
+        }
+        else
+        {
+            var checkOutCloseAt = requestedEvent.EndTime.AddMinutes(60);
+            var eventDuration = requestedEvent.EndTime - requestedEvent.StartTime;
+            var requiredDuration = TimeSpan.FromTicks(eventDuration.Ticks / 2);
+            var effectiveStart = existingCheckIn.CheckInTime > requestedEvent.StartTime
+                ? existingCheckIn.CheckInTime
+                : requestedEvent.StartTime;
+            var meetsDuration = (now - effectiveStart) >= requiredDuration;
+            var isFinalWindow = now >= requestedEvent.EndTime.AddMinutes(-30);
+
+            if (now > checkOutCloseAt)
+            {
+                verdict = TicketVerificationVerdict.AlreadyCheckedIn;
+                verdictMessage = "Đã Check-in nhưng đã quá thời hạn 60 phút sau sự kiện để Check-out.";
+            }
+            else if (meetsDuration || isFinalWindow)
+            {
+                verdict = TicketVerificationVerdict.EligibleForCheckOut;
+                verdictMessage = $"ĐÃ CHECK-IN LÚC {existingCheckIn.CheckInTime.ToOffset(TimeSpan.FromHours(7)):HH:mm} — Đủ điều kiện xác nhận Check-out ra về.";
+                canConfirmCheckOut = true;
+            }
+            else
+            {
+                verdict = TicketVerificationVerdict.AlreadyCheckedIn;
+                verdictMessage = $"Đã Check-in lúc {existingCheckIn.CheckInTime.ToOffset(TimeSpan.FromHours(7)):HH:mm}. Chưa đến thời điểm mở cổng Check-out.";
+            }
+        }
+
+        return new TicketInspectionDto(
+            student.Id,
+            student.StudentCode,
+            student.FullName,
+            student.Email,
+            student.PhoneNumber,
+            student.AvatarUrl,
+            student.Faculty?.Name,
+            student.ReputationScore,
+            student.IsActive,
+            registration.Id,
+            registration.TicketCode,
+            registration.EventId,
+            ticketEvent.Title,
+            requestedEvent.Id,
+            isAssignedEventMatch,
+            registration.Status,
+            requestedEvent.RequireCheckOut,
+            existingCheckIn?.CheckInTime,
+            existingCheckIn?.CheckOutTime,
+            verifiedByName,
+            verdict,
+            verdictMessage,
+            canConfirmCheckIn,
+            canConfirmCheckOut);
+    }
+
+    public async Task<CheckInActionResultDto> ConfirmScanAsync(
+        Guid staffUserId,
+        UserRole staffRole,
+        ConfirmScanRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        await ValidationHelper.ValidateAndThrowAsync(_confirmScanValidator, request, cancellationToken);
+
+        var requestedEvent = await _eventRepository.GetByIdAsync(request.EventId, cancellationToken)
+            ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
+
+        await EventOwnershipHelper.EnsureCanOperateCheckInDeskAsync(
+            requestedEvent,
+            staffUserId,
+            staffRole,
+            _userRepository,
+            _scannerAssignmentRepository,
+            cancellationToken: cancellationToken);
+
+        var query = request.TicketCodeOrStudentCode.Trim();
+        var registration = await _registrationRepository.GetByTicketCodeAsync(query, cancellationToken);
+        var method = CheckInMethod.TicketScan;
+
+        if (registration is null)
+        {
+            registration = await _registrationRepository.GetByEventAndStudentCodeAsync(
+                request.EventId,
+                query.ToUpperInvariant(),
+                cancellationToken);
+            method = CheckInMethod.Manual;
+        }
+
+        if (registration is null)
+        {
+            throw new NotFoundException($"Không tìm thấy vé hoặc sinh viên khớp với '{query}' trong sự kiện này.", "TICKET_NOT_FOUND");
+        }
+
+        if (registration.EventId != requestedEvent.Id)
+        {
+            throw new ConflictException("Mã vé này thuộc về một sự kiện khác, không khớp sự kiện đang kiểm soát.", "EVENT_MISMATCH");
+        }
+
+        var participant = await _userRepository.GetByIdAsync(registration.StudentId, cancellationToken)
+            ?? throw new NotFoundException("Không tìm thấy sinh viên.", "USER_NOT_FOUND");
+
+        if (!participant.IsActive)
+        {
+            throw new ForbiddenException("Tài khoản sinh viên đang bị vô hiệu hóa.", "ACCOUNT_INACTIVE");
+        }
+
+        var staffUser = await _userRepository.GetByIdAsync(staffUserId, cancellationToken);
+
         return await ApplyCheckInOrOutAsync(
-            ev,
+            requestedEvent,
             registration,
-            student,
-            checkType,
-            CheckInMethod.DynamicQR,
-            request.Latitude,
-            request.Longitude,
-            verifiedByUserId: null,
-            distanceMeters,
+            participant,
+            request.CheckType,
+            method,
+            latitude: null,
+            longitude: null,
+            verifiedByUserId: staffUserId,
+            verifiedByName: staffUser?.FullName,
+            distanceMeters: null,
+            deviceFingerprintHash: null,
+            gpsAccuracyMeters: null,
             cancellationToken);
     }
 
     public async Task<CheckInActionResultDto> ScanTicketOrManualAsync(
         Guid staffUserId,
+        UserRole staffRole,
         ScanTicketRequest request,
         CancellationToken cancellationToken = default)
     {
         await ValidationHelper.ValidateAndThrowAsync(_scanTicketValidator, request, cancellationToken);
+
+        if (request.EventId.HasValue)
+        {
+            var requestedEvent = await _eventRepository.GetByIdAsync(request.EventId.Value, cancellationToken)
+                ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
+
+            await EventOwnershipHelper.EnsureCanOperateCheckInDeskAsync(
+                requestedEvent,
+                staffUserId,
+                staffRole,
+                _userRepository,
+                _scannerAssignmentRepository,
+                cancellationToken: cancellationToken);
+        }
 
         Registration? registration;
         CheckInMethod method;
@@ -192,12 +601,7 @@ public class CheckInService : ICheckInService
             registration = await _registrationRepository.GetByTicketCodeAsync(request.TicketCode.Trim(), cancellationToken)
                 ?? throw new NotFoundException($"Không tìm thấy vé với mã '{request.TicketCode}'.", "TICKET_NOT_FOUND");
 
-            if (request.EventId.HasValue && registration.EventId != request.EventId.Value)
-            {
-                throw new ConflictException("Mã vé này thuộc về một sự kiện khác.", "EVENT_MISMATCH");
-            }
-
-            method = CheckInMethod.DynamicQR;
+            method = CheckInMethod.TicketScan;
         }
         else
         {
@@ -216,8 +620,28 @@ public class CheckInService : ICheckInService
         var ev = await _eventRepository.GetByIdAsync(registration.EventId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
 
+        await EventOwnershipHelper.EnsureCanOperateCheckInDeskAsync(
+            ev,
+            staffUserId,
+            staffRole,
+            _userRepository,
+            _scannerAssignmentRepository,
+            cancellationToken: cancellationToken);
+
+        if (request.EventId.HasValue && registration.EventId != request.EventId.Value)
+        {
+            throw new ConflictException("Mã vé này thuộc về một sự kiện khác.", "EVENT_MISMATCH");
+        }
+
         var participant = await _userRepository.GetByIdAsync(registration.StudentId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy sinh viên.", "USER_NOT_FOUND");
+
+        if (!participant.IsActive)
+        {
+            throw new ForbiddenException("Tài khoản sinh viên đang bị vô hiệu hóa.", "ACCOUNT_INACTIVE");
+        }
+
+        var staffUser = await _userRepository.GetByIdAsync(staffUserId, cancellationToken);
 
         return await ApplyCheckInOrOutAsync(
             ev,
@@ -228,16 +652,29 @@ public class CheckInService : ICheckInService
             latitude: null,
             longitude: null,
             verifiedByUserId: staffUserId,
+            verifiedByName: staffUser?.FullName,
             distanceMeters: null,
+            deviceFingerprintHash: null,
+            gpsAccuracyMeters: null,
             cancellationToken);
     }
 
     public async Task<EventAttendanceSummaryDto> GetEventAttendanceAsync(
         Guid eventId,
+        Guid actorUserId,
+        UserRole actorRole,
         CancellationToken cancellationToken = default)
     {
         var ev = await _eventRepository.GetByIdAsync(eventId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
+
+        await EventOwnershipHelper.EnsureCanOperateCheckInDeskAsync(
+            ev,
+            actorUserId,
+            actorRole,
+            _userRepository,
+            _scannerAssignmentRepository,
+            cancellationToken: cancellationToken);
 
         var regs = await _registrationRepository.GetByEventIdAsync(eventId, null, cancellationToken);
         var eligible = regs
@@ -271,7 +708,8 @@ public class CheckInService : ICheckInService
                 stage,
                 r.CheckIn?.CheckInTime,
                 r.CheckIn?.CheckOutTime,
-                r.CheckIn?.CheckInMethod);
+                r.CheckIn?.CheckInMethod,
+                r.CheckIn?.VerifiedByUser?.FullName);
         }).ToList();
 
         return new EventAttendanceSummaryDto(
@@ -285,6 +723,47 @@ public class CheckInService : ICheckInService
             Items: items);
     }
 
+    public async Task<IReadOnlyList<SuspiciousCheckInLogDto>> GetSuspiciousCheckInsAsync(
+        Guid eventId,
+        Guid actorUserId,
+        UserRole actorRole,
+        CancellationToken cancellationToken = default)
+    {
+        var ev = await _eventRepository.GetByIdAsync(eventId, cancellationToken)
+            ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
+
+        await EventOwnershipHelper.EnsureCanManageEventAsync(
+            ev,
+            actorUserId,
+            actorRole,
+            _userRepository,
+            "Bạn không có quyền xem nhật ký cảnh báo gian lận điểm danh của sự kiện thuộc Chủ nhiệm khác.",
+            "FORBIDDEN_EVENT",
+            cancellationToken);
+
+        if (_suspiciousLogRepository is null)
+        {
+            return Array.Empty<SuspiciousCheckInLogDto>();
+        }
+
+        var logs = await _suspiciousLogRepository.GetByEventIdWithStudentsAsync(eventId, cancellationToken);
+        return logs.Select(l => new SuspiciousCheckInLogDto(
+            l.Id,
+            l.EventId,
+            l.StudentId,
+            l.Student?.StudentCode,
+            l.Student?.FullName ?? string.Empty,
+            l.Student?.Faculty?.Name,
+            l.AttemptType,
+            l.DeviceFingerprintHash,
+            l.Latitude,
+            l.Longitude,
+            l.DistanceMeters,
+            l.AccuracyMeters,
+            l.DetailMessage,
+            l.CreatedAt)).ToList();
+    }
+
     private async Task<CheckInActionResultDto> ApplyCheckInOrOutAsync(
         Event ev,
         Registration registration,
@@ -294,9 +773,17 @@ public class CheckInService : ICheckInService
         double? latitude,
         double? longitude,
         Guid? verifiedByUserId,
+        string? verifiedByName,
         double? distanceMeters,
+        string? deviceFingerprintHash,
+        double? gpsAccuracyMeters,
         CancellationToken cancellationToken)
     {
+        if (ev.Status != EventStatus.Approved)
+        {
+            throw new ConflictException("Sự kiện hiện không ở trạng thái mở điểm danh.", "EVENT_NOT_APPROVED");
+        }
+
         if (registration.Status == RegistrationStatus.Waitlisted)
         {
             throw new ConflictException("Sinh viên đang ở danh sách chờ (Waitlist), chưa có suất chính thức.", "WAITLISTED_CANNOT_CHECKIN");
@@ -307,26 +794,58 @@ public class CheckInService : ICheckInService
             throw new ConflictException("Lượt đăng ký này đã bị hủy.", "REGISTRATION_CANCELLED");
         }
 
+        if (registration.Status == RegistrationStatus.NoShow)
+        {
+            throw new ConflictException("Lượt đăng ký này đã bị đánh dấu vắng mặt (No-Show).", "REGISTRATION_NOSHOW");
+        }
+
+        if (registration.Status == RegistrationStatus.Excused)
+        {
+            throw new ConflictException("Lượt đăng ký này đã được duyệt vắng có phép (Excused).", "REGISTRATION_EXCUSED");
+        }
+
         var now = _clock.UtcNow;
         var existingCheckIn = await _checkInRepository.GetByRegistrationIdAsync(registration.Id, cancellationToken);
+        Notification? completionNotif = null;
 
         if (checkType == DynamicQrCheckType.CheckIn)
         {
+            var checkInOpenAt = ev.StartTime.AddMinutes(-60);
+            var isReceptionDesk = verifiedByUserId.HasValue || method is CheckInMethod.Manual or CheckInMethod.TicketScan;
+            var checkInCloseAt = isReceptionDesk ? ev.EndTime.AddMinutes(30) : ev.EndTime;
+
+            if (now < checkInOpenAt)
+            {
+                throw new ConflictException(
+                    $"Chưa đến khung giờ Check-in. Cổng điểm danh mở trước giờ bắt đầu 60 phút (từ {checkInOpenAt.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy}).",
+                    "CHECKIN_TOO_EARLY");
+            }
+
+            if (now > checkInCloseAt)
+            {
+                throw new ConflictException(
+                    "Đã quá khung giờ cho phép Check-in của sự kiện này.",
+                    "CHECKIN_WINDOW_CLOSED");
+            }
+
             if (existingCheckIn is not null)
             {
                 throw new ConflictException(
-                    $"Sinh viên đã Check-in trước đó lúc {existingCheckIn.CheckInTime:HH:mm dd/MM/yyyy}.",
+                    $"Sinh viên đã Check-in trước đó lúc {existingCheckIn.CheckInTime.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy}.",
                     "ALREADY_CHECKED_IN");
             }
 
             existingCheckIn = new CheckIn
             {
                 RegistrationId = registration.Id,
+                EventId = ev.Id,
                 CheckInTime = now,
                 Latitude = latitude,
                 Longitude = longitude,
                 CheckInMethod = method,
-                VerifiedByUserId = verifiedByUserId
+                VerifiedByUserId = verifiedByUserId,
+                DeviceFingerprintHash = deviceFingerprintHash,
+                GpsAccuracyMeters = gpsAccuracyMeters
             };
 
             await _checkInRepository.AddAsync(existingCheckIn, cancellationToken);
@@ -337,18 +856,27 @@ public class CheckInService : ICheckInService
                 registration.UpdatedAt = now;
                 _registrationRepository.Update(registration);
 
-                await _notificationRepository.AddAsync(new Notification
+                await AwardAttendedReputationBonusAsync(student, ev, registration.Id, now, cancellationToken);
+
+                completionNotif = new Notification
                 {
                     UserId = student.Id,
                     Title = "Điểm danh hoàn thành!",
                     Content = $"Bạn đã hoàn thành tham dự sự kiện \"{ev.Title}\" (+{ev.DrlPoints} điểm rèn luyện).",
                     Type = NotificationType.CheckInConfirmed,
-                    ReferenceUrl = "/student/drl"
-                }, cancellationToken);
+                    ReferenceUrl = "/student/drl",
+                    CreatedAt = now
+                };
+                await _notificationRepository.AddAsync(completionNotif, cancellationToken);
             }
         }
         else
         {
+            if (!ev.RequireCheckOut)
+            {
+                throw new ConflictException("Sự kiện này không yêu cầu Check-out.", "CHECKOUT_NOT_REQUIRED");
+            }
+
             if (existingCheckIn is null)
             {
                 throw new ConflictException("Sinh viên chưa Check-in nên không thể thực hiện Check-out.", "NOT_CHECKED_IN");
@@ -357,13 +885,49 @@ public class CheckInService : ICheckInService
             if (existingCheckIn.CheckOutTime.HasValue)
             {
                 throw new ConflictException(
-                    $"Sinh viên đã Check-out trước đó lúc {existingCheckIn.CheckOutTime:HH:mm dd/MM/yyyy}.",
+                    $"Sinh viên đã Check-out trước đó lúc {existingCheckIn.CheckOutTime.Value.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy}.",
                     "ALREADY_CHECKED_OUT");
+            }
+
+            var checkOutCloseAt = ev.EndTime.AddMinutes(60);
+            if (now > checkOutCloseAt)
+            {
+                throw new ConflictException(
+                    "Đã quá thời hạn 60 phút sau khi kết thúc sự kiện để thực hiện Check-out.",
+                    "CHECKOUT_WINDOW_CLOSED");
+            }
+
+            var eventDuration = ev.EndTime - ev.StartTime;
+            var requiredDuration = TimeSpan.FromTicks(eventDuration.Ticks / 2);
+            var effectiveAttendanceStart = existingCheckIn.CheckInTime > ev.StartTime
+                ? existingCheckIn.CheckInTime
+                : ev.StartTime;
+            var attendedDuration = now - effectiveAttendanceStart;
+            var meetsMinimumDuration = attendedDuration >= requiredDuration;
+            var isWithinFinalWindow = now >= ev.EndTime.AddMinutes(-30);
+
+            if (!meetsMinimumDuration && !isWithinFinalWindow)
+            {
+                throw new ConflictException(
+                    $"Chưa đủ điều kiện Check-out. Sinh viên cần tham dự tối thiểu 50% thời lượng sự kiện ({Math.Ceiling(requiredDuration.TotalMinutes)} phút) hoặc thực hiện trong 30 phút cuối trước khi kết thúc.",
+                    "CHECKOUT_TOO_EARLY");
             }
 
             existingCheckIn.CheckOutTime = now;
             existingCheckIn.CheckOutLatitude = latitude;
             existingCheckIn.CheckOutLongitude = longitude;
+            if (verifiedByUserId.HasValue)
+            {
+                existingCheckIn.VerifiedByUserId = verifiedByUserId;
+            }
+            if (string.IsNullOrWhiteSpace(existingCheckIn.DeviceFingerprintHash) && !string.IsNullOrWhiteSpace(deviceFingerprintHash))
+            {
+                existingCheckIn.DeviceFingerprintHash = deviceFingerprintHash;
+            }
+            if (!existingCheckIn.GpsAccuracyMeters.HasValue && gpsAccuracyMeters.HasValue)
+            {
+                existingCheckIn.GpsAccuracyMeters = gpsAccuracyMeters;
+            }
             existingCheckIn.UpdatedAt = now;
             _checkInRepository.Update(existingCheckIn);
 
@@ -371,17 +935,57 @@ public class CheckInService : ICheckInService
             registration.UpdatedAt = now;
             _registrationRepository.Update(registration);
 
-            await _notificationRepository.AddAsync(new Notification
+            await AwardAttendedReputationBonusAsync(student, ev, registration.Id, now, cancellationToken);
+
+            completionNotif = new Notification
             {
                 UserId = student.Id,
                 Title = "Check-out hoàn thành!",
                 Content = $"Bạn đã hoàn tất Check-in & Check-out sự kiện \"{ev.Title}\" (+{ev.DrlPoints} điểm rèn luyện).",
                 Type = NotificationType.CheckInConfirmed,
-                ReferenceUrl = "/student/drl"
-            }, cancellationToken);
+                ReferenceUrl = "/student/drl",
+                CreatedAt = now
+            };
+            await _notificationRepository.AddAsync(completionNotif, cancellationToken);
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (completionNotif is not null)
+        {
+            await _realtimeNotifier.NotifyUserAsync(
+                completionNotif.UserId,
+                new RealtimeNotificationPayload(
+                    completionNotif.Id,
+                    completionNotif.Title,
+                    completionNotif.Content,
+                    completionNotif.Type,
+                    completionNotif.ReferenceUrl,
+                    completionNotif.CreatedAt),
+                cancellationToken);
+        }
+
+        // Broadcast live attendance counts + welcome banner to auditorium screen (event-room:{eventId})
+        var allRegs = await _registrationRepository.GetByEventIdAsync(ev.Id, null, cancellationToken);
+        var eligible = allRegs
+            .Where(r => r.Status is RegistrationStatus.Confirmed or RegistrationStatus.Attended or RegistrationStatus.NoShow)
+            .ToList();
+        var checkedInCount = eligible.Count(r => r.CheckIn is not null);
+        var completedCount = eligible.Count(r =>
+            r.CheckIn is not null && (!ev.RequireCheckOut || r.CheckIn.CheckOutTime.HasValue));
+
+        await _realtimeNotifier.BroadcastEventAttendanceAsync(
+            ev.Id,
+            new RealtimeAttendancePayload(
+                ev.Id,
+                checkedInCount,
+                completedCount,
+                eligible.Count,
+                student.FullName,
+                student.StudentCode,
+                checkType.ToString(),
+                now),
+            cancellationToken);
 
         return new CheckInActionResultDto(
             registration.Id,
@@ -394,6 +998,77 @@ public class CheckInService : ICheckInService
             method,
             existingCheckIn.CheckInTime,
             existingCheckIn.CheckOutTime,
-            distanceMeters);
+            distanceMeters,
+            verifiedByName);
+    }
+
+    private async Task AwardAttendedReputationBonusAsync(
+        User student,
+        Event ev,
+        Guid registrationId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (await _reputationLogRepository.ExistsAttendedBonusForRegistrationAsync(registrationId, cancellationToken))
+        {
+            return;
+        }
+
+        student.ReputationScore = Math.Clamp(student.ReputationScore + AttendedReputationBonus, 0, MaxReputationScore);
+        if (student.ReputationScore >= UnlockReputationThreshold &&
+            student.LockedUntil.HasValue &&
+            student.LockedUntil.Value <= now)
+        {
+            student.LockedUntil = null;
+        }
+
+        student.UpdatedAt = now;
+        _userRepository.Update(student);
+
+        await _reputationLogRepository.AddAsync(new ReputationLog
+        {
+            UserId = student.Id,
+            EventId = ev.Id,
+            RegistrationId = registrationId,
+            Delta = AttendedReputationBonus,
+            ScoreAfter = student.ReputationScore,
+            ReasonType = ReputationReasonType.AttendedBonus,
+            Note = $"Hoàn thành tham dự đầy đủ sự kiện \"{ev.Title}\".",
+            CreatedAt = now
+        }, cancellationToken);
+    }
+
+    private async Task RecordSuspiciousAttemptAsync(
+        Guid eventId,
+        Guid studentId,
+        SuspiciousCheckInAttemptType attemptType,
+        string? deviceFingerprintHash,
+        double? latitude,
+        double? longitude,
+        double? distanceMeters,
+        double? accuracyMeters,
+        string detailMessage,
+        CancellationToken cancellationToken)
+    {
+        if (_suspiciousLogRepository is null)
+        {
+            return;
+        }
+
+        await _suspiciousLogRepository.AddAsync(new SuspiciousCheckInLog
+        {
+            EventId = eventId,
+            StudentId = studentId,
+            AttemptType = attemptType,
+            DeviceFingerprintHash = deviceFingerprintHash,
+            Latitude = latitude,
+            Longitude = longitude,
+            DistanceMeters = distanceMeters,
+            AccuracyMeters = accuracyMeters,
+            DetailMessage = detailMessage,
+            CreatedAt = _clock.UtcNow
+        }, cancellationToken);
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
     }
 }

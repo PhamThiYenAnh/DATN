@@ -49,9 +49,9 @@ public class JwtTokenGenerator : IJwtTokenGenerator
             claims.Add(new Claim("student_code", user.StudentCode));
         }
 
-        if (user.OrganizationId.HasValue)
+        if (user.FacultyId.HasValue)
         {
-            claims.Add(new Claim("organization_id", user.OrganizationId.Value.ToString()));
+            claims.Add(new Claim("faculty_id", user.FacultyId.Value.ToString()));
         }
 
         var token = new JwtSecurityToken(

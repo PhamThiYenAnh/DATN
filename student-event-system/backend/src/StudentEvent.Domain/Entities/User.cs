@@ -15,17 +15,19 @@ public class User : BaseEntity
     public Guid? FacultyId { get; set; }
     public Faculty? Faculty { get; set; }
 
-    public Guid? OrganizationId { get; set; }
-    public Organization? Organization { get; set; }
-
     public int ReputationScore { get; set; } = 100;
     public DateTimeOffset? LockedUntil { get; set; }
     public bool IsActive { get; set; } = true;
+    public string? PasswordResetTokenHash { get; set; }
+    public DateTimeOffset? PasswordResetExpiresAt { get; set; }
 
     public ICollection<Registration> Registrations { get; set; } = new List<Registration>();
     public ICollection<Event> CreatedEvents { get; set; } = new List<Event>();
+    public ICollection<Event> ManagedEvents { get; set; } = new List<Event>();
+    public ICollection<EventScannerAssignment> ScannerAssignments { get; set; } = new List<EventScannerAssignment>();
     public ICollection<Notification> Notifications { get; set; } = new List<Notification>();
     public ICollection<RefreshToken> RefreshTokens { get; set; } = new List<RefreshToken>();
+    public ICollection<ReputationLog> ReputationLogs { get; set; } = new List<ReputationLog>();
 
     public bool IsLocked(DateTimeOffset utcNow) =>
         LockedUntil.HasValue && LockedUntil.Value > utcNow;

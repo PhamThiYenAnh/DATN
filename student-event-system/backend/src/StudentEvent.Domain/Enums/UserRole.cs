@@ -2,7 +2,8 @@ namespace StudentEvent.Domain.Enums;
 
 public enum UserRole
 {
-    Student = 1,
-    Organizer = 2,
-    Admin = 3
+    Admin = 1,
+    EventManager = 2,
+    TicketScanner = 3,
+    Student = 4
 }

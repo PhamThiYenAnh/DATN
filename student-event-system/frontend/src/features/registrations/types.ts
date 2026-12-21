@@ -1,5 +1,12 @@
-export type RegistrationRoleType = 'Participant' | 'Volunteer';
-export type RegistrationStatus = 'Confirmed' | 'Waitlisted' | 'Cancelled' | 'Attended' | 'NoShow';
+export type RegistrationStatus =
+  | 'Confirmed'
+  | 'Waitlisted'
+  | 'Cancelled'
+  | 'Attended'
+  | 'NoShow'
+  | 'Excused';
+
+export type AppealStatus = 'Pending' | 'Approved' | 'Rejected';
 
 export interface RegistrationItem {
   id: string;
@@ -11,7 +18,6 @@ export interface RegistrationItem {
   drlPoints: number;
   requireCheckOut: boolean;
   studentId: string;
-  roleType: RegistrationRoleType;
   status: RegistrationStatus;
   ticketCode?: string | null;
   registeredAt: string;
@@ -21,6 +27,10 @@ export interface RegistrationItem {
   hasFeedback: boolean;
   certificateId?: string | null;
   certificateVerificationCode?: string | null;
+  updatedAt?: string | null;
+  appealId?: string | null;
+  appealStatus?: AppealStatus | null;
+  appealReviewNote?: string | null;
 }
 
 export interface EventParticipantItem {
@@ -30,7 +40,6 @@ export interface EventParticipantItem {
   fullName: string;
   email: string;
   facultyName?: string | null;
-  roleType: RegistrationRoleType;
   status: RegistrationStatus;
   ticketCode?: string | null;
   registeredAt: string;

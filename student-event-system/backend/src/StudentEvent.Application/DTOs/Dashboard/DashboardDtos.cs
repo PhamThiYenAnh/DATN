@@ -6,7 +6,7 @@ public record StatusCountDto(EventStatus Status, int Count);
 
 public record MonthlyEventStatDto(string Month, int EventCount, int RegistrationCount, int AttendedCount);
 
-public record TopOrganizationDto(Guid OrganizationId, string OrganizationName, int EventCount, int TotalRegistrations);
+public record TopFacultyDto(Guid FacultyId, string FacultyName, int EventCount, int TotalRegistrations);
 
 public record NoShowWarningDto(
     Guid StudentId,
@@ -27,12 +27,12 @@ public record AdminDashboardDto(
     double ActualAttendanceRate,
     IReadOnlyList<StatusCountDto> EventsByStatus,
     IReadOnlyList<MonthlyEventStatDto> MonthlyStats,
-    IReadOnlyList<TopOrganizationDto> TopOrganizations,
+    IReadOnlyList<TopFacultyDto> TopFaculties,
     IReadOnlyList<NoShowWarningDto> NoShowWarnings);
 
 public record RatingBucketDto(int Stars, int Count);
 
-public record OrganizerEventAnalyticsDto(
+public record ManagerEventAnalyticsDto(
     Guid EventId,
     string EventTitle,
     EventStatus Status,
@@ -43,14 +43,17 @@ public record OrganizerEventAnalyticsDto(
     double CheckInRate,
     double AverageRating,
     int FeedbackCount,
+    int AssignedScannerCount,
     IReadOnlyList<RatingBucketDto> RatingDistribution);
 
-public record OrganizerDashboardDto(
-    string OrganizationName,
+public record ManagerDashboardDto(
+    string ManagerName,
+    string? FacultyName,
     int TotalEvents,
     int ApprovedEvents,
     int PendingEvents,
+    int TotalAssignedScanners,
     double OverallAttendanceRate,
     double OverallAverageRating,
     IReadOnlyList<RatingBucketDto> OverallRatingDistribution,
-    IReadOnlyList<OrganizerEventAnalyticsDto> Events);
+    IReadOnlyList<ManagerEventAnalyticsDto> Events);

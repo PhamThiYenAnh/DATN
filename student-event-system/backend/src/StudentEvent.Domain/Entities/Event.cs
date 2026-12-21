@@ -28,16 +28,24 @@ public class Event : BaseEntity
     public bool Reminder24hSent { get; set; }
     public bool Reminder1hSent { get; set; }
 
-    public Guid OrganizationId { get; set; }
-    public Organization Organization { get; set; } = null!;
+    public Guid FacultyId { get; set; }
+    public Faculty Faculty { get; set; } = null!;
 
     public Guid DrlCategoryId { get; set; }
     public DrlCategory DrlCategory { get; set; } = null!;
 
+    public Guid? SemesterId { get; set; }
+    public Semester? Semester { get; set; }
+
     public Guid CreatedByUserId { get; set; }
     public User CreatedByUser { get; set; } = null!;
 
+    public Guid ManagerUserId { get; set; }
+    public User ManagerUser { get; set; } = null!;
+
     public ICollection<Registration> Registrations { get; set; } = new List<Registration>();
+    public ICollection<EventApprovalLog> ApprovalLogs { get; set; } = new List<EventApprovalLog>();
+    public ICollection<EventScannerAssignment> ScannerAssignments { get; set; } = new List<EventScannerAssignment>();
 
     public bool HasAvailableSlot() => RegisteredCount < MaxCapacity;
 

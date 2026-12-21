@@ -15,19 +15,23 @@ public interface IEventRepository : IRepository<Event>
 
     Task<(IReadOnlyList<Event> Items, int TotalCount)> GetPagedAsync(
         string? search,
-        EventStatus? status,
+        IReadOnlyCollection<EventStatus>? allowedStatuses,
         Guid? drlCategoryId,
-        Guid? organizationId,
+        Guid? facultyId,
         DateTimeOffset? fromDate,
         DateTimeOffset? toDate,
         int page,
         int pageSize,
+        Guid? restrictNonPublicToManagerId = null,
         CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<Event>> GetByOrganizerAsync(
-        Guid? organizationId,
-        Guid creatorUserId,
+    Task<IReadOnlyList<Event>> GetManagedEventsAsync(
+        Guid actorUserId,
         bool includeAllForAdmin,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<Event>> GetAssignedForScannerAsync(
+        Guid scannerUserId,
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<Event>> GetPendingAsync(CancellationToken cancellationToken = default);
@@ -37,5 +41,9 @@ public interface IEventRepository : IRepository<Event>
         string locationName,
         DateTimeOffset startTime,
         DateTimeOffset endTime,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<Event>> GetApprovedOpenForRegistrationAsync(
+        DateTimeOffset utcNow,
         CancellationToken cancellationToken = default);
 }

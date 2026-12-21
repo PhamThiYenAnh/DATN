@@ -23,6 +23,12 @@ public class FacultyConfiguration : IEntityTypeConfiguration<Faculty>
         builder.Property(f => f.Description)
             .HasMaxLength(1000);
 
+        builder.Property(f => f.ContactEmail)
+            .HasMaxLength(256);
+
+        builder.Property(f => f.IsActive)
+            .HasDefaultValue(true);
+
         builder.HasIndex(f => f.Code)
             .IsUnique()
             .HasDatabaseName("UX_faculties_code");

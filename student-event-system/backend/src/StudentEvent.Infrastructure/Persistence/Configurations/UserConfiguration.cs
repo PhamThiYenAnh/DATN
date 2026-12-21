@@ -50,11 +50,13 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.IsActive)
             .HasDefaultValue(true);
 
+        builder.Property(u => u.PasswordResetTokenHash)
+            .HasMaxLength(128);
+
         builder.HasIndex(u => u.Email)
             .IsUnique()
             .HasDatabaseName("UX_users_email");
 
-        // Filtered unique index so Admin/Organizer without StudentCode (NULL) do not conflict
         builder.HasIndex(u => u.StudentCode)
             .IsUnique()
             .HasFilter("\"StudentCode\" IS NOT NULL")
@@ -63,11 +65,6 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.HasOne(u => u.Faculty)
             .WithMany(f => f.Users)
             .HasForeignKey(u => u.FacultyId)
-            .OnDelete(DeleteBehavior.SetNull);
-
-        builder.HasOne(u => u.Organization)
-            .WithMany(o => o.Organizers)
-            .HasForeignKey(u => u.OrganizationId)
             .OnDelete(DeleteBehavior.SetNull);
     }
 }

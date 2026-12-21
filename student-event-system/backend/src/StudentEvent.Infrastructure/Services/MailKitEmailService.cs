@@ -1,5 +1,6 @@
 using MailKit.Net.Smtp;
 using MailKit.Security;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MimeKit;
@@ -14,20 +15,27 @@ public class SmtpOptions
     public int Port { get; set; } = 587;
     public string? Username { get; set; }
     public string? Password { get; set; }
-    public string FromEmail { get; set; } = "noreply@university.edu.vn";
-    public string FromName { get; set; } = "UniEvent - Hệ thống Sự kiện Sinh viên";
+    public string FromEmail { get; set; } = "noreply@dainam.edu.vn";
+    public string FromName { get; set; } = "DNU UniEvent - Hệ thống Sự kiện Sinh viên";
     public bool UseSsl { get; set; } = true;
 }
 
 public class MailKitEmailService : IEmailService
 {
+    private static readonly SemaphoreSlim LocalLogLock = new(1, 1);
+
     private readonly SmtpOptions _options;
     private readonly ILogger<MailKitEmailService> _logger;
+    private readonly string _contentRootPath;
 
-    public MailKitEmailService(IOptions<SmtpOptions> options, ILogger<MailKitEmailService> logger)
+    public MailKitEmailService(
+        IOptions<SmtpOptions> options,
+        ILogger<MailKitEmailService> logger,
+        IHostEnvironment? hostEnvironment = null)
     {
         _options = options.Value;
         _logger = logger;
+        _contentRootPath = hostEnvironment?.ContentRootPath ?? Directory.GetCurrentDirectory();
     }
 
     public async Task SendAsync(
@@ -36,22 +44,31 @@ public class MailKitEmailService : IEmailService
         string htmlBody,
         CancellationToken cancellationToken = default)
     {
-        // Demo-friendly fallback when real SMTP credentials are not configured
+        // Local file fallback when SMTP credentials are not configured
         if (string.IsNullOrWhiteSpace(_options.Host))
         {
             _logger.LogInformation(
-                "[SMTP DEMO FALLBACK] To: {To} | Subject: {Subject} | Body: {Body}",
+                "[SMTP LOCAL FALLBACK] To: {To} | Subject: {Subject} | Body: {Body}",
                 toEmail,
                 subject,
                 htmlBody);
 
-            var logDir = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "uploads", "mail-logs");
+            // Store outside wwwroot so local email logs are never publicly exposed via static files
+            var logDir = Path.Combine(_contentRootPath, "App_Data", "mail-logs");
             Directory.CreateDirectory(logDir);
             var logFile = Path.Combine(logDir, $"emails_{DateTimeOffset.UtcNow:yyyyMMdd}.log");
-            await File.AppendAllTextAsync(
-                logFile,
-                $"[{DateTimeOffset.UtcNow:O}] TO: {toEmail} | SUBJECT: {subject}\n{htmlBody}\n---\n",
-                cancellationToken);
+            await LocalLogLock.WaitAsync(cancellationToken);
+            try
+            {
+                await File.AppendAllTextAsync(
+                    logFile,
+                    $"[{DateTimeOffset.UtcNow:O}] TO: {toEmail} | SUBJECT: {subject}\n{htmlBody}\n---\n",
+                    cancellationToken);
+            }
+            finally
+            {
+                LocalLogLock.Release();
+            }
             return;
         }
 

@@ -69,8 +69,7 @@ public class EventConfiguration : IEntityTypeConfiguration<Event>
         builder.Property(e => e.RejectionReason)
             .HasMaxLength(1000);
 
-        // PostgreSQL xmin system column optimistic concurrency token to prevent over-booking
-#pragma warning disable CS0618 // Explicitly using Npgsql's UseXminAsConcurrencyToken() per PostgreSQL concurrency specification
+#pragma warning disable CS0618
         builder.UseXminAsConcurrencyToken();
 #pragma warning restore CS0618
 
@@ -80,9 +79,18 @@ public class EventConfiguration : IEntityTypeConfiguration<Event>
         builder.HasIndex(e => e.StartTime)
             .HasDatabaseName("IX_events_start_time");
 
-        builder.HasOne(e => e.Organization)
-            .WithMany(o => o.Events)
-            .HasForeignKey(e => e.OrganizationId)
+        builder.HasIndex(e => e.SemesterId)
+            .HasDatabaseName("IX_events_semester_id");
+
+        builder.HasIndex(e => e.ManagerUserId)
+            .HasDatabaseName("IX_events_manager_user_id");
+
+        builder.HasIndex(e => e.FacultyId)
+            .HasDatabaseName("IX_events_faculty_id");
+
+        builder.HasOne(e => e.Faculty)
+            .WithMany(f => f.Events)
+            .HasForeignKey(e => e.FacultyId)
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasOne(e => e.DrlCategory)
@@ -90,9 +98,19 @@ public class EventConfiguration : IEntityTypeConfiguration<Event>
             .HasForeignKey(e => e.DrlCategoryId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasOne(e => e.Semester)
+            .WithMany(s => s.Events)
+            .HasForeignKey(e => e.SemesterId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.HasOne(e => e.CreatedByUser)
             .WithMany(u => u.CreatedEvents)
             .HasForeignKey(e => e.CreatedByUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(e => e.ManagerUser)
+            .WithMany(u => u.ManagedEvents)
+            .HasForeignKey(e => e.ManagerUserId)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

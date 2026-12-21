@@ -1,5 +1,5 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
-import { useAuthStore, UserRole } from '@/store/authStore';
+import { getRoleHomePath, useAuthStore, UserRole } from '@/store/authStore';
 
 interface RoleGuardProps {
   allowedRoles: UserRole[];
@@ -14,8 +14,7 @@ export function RoleGuard({ allowedRoles }: RoleGuardProps) {
   }
 
   if (!allowedRoles.includes(user.role)) {
-    const fallbackPath = user.role === 'Student' ? '/student/registrations' : '/admin';
-    return <Navigate to={fallbackPath} replace />;
+    return <Navigate to={getRoleHomePath(user.role)} replace />;
   }
 
   return <Outlet />;

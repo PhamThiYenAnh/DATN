@@ -42,42 +42,42 @@ export function PublicCertificateVerifyPage() {
             </div>
             <div>
               <Badge tone="success">CHỨNG NHẬN HỢP LỆ</Badge>
-              <h1 className="mt-1 text-xl font-bold text-slate-900">Xác thực thành công</h1>
+              <h1 className="mt-1 text-xl font-bold text-[#181512] dark:text-[#FAF6F3]">Xác thực thành công</h1>
             </div>
           </div>
 
-          <div className="space-y-3 rounded-xl bg-slate-50 p-4 text-sm">
+          <div className="space-y-3 rounded-xl bg-[#F7F4F0] p-4 text-sm dark:bg-[#211E1B]">
             <div>
-              <p className="text-xs text-slate-500">Mã xác thực</p>
+              <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Mã xác thực</p>
               <p className="font-mono font-bold text-brand-700">{data.verificationCode}</p>
             </div>
             <div>
-              <p className="text-xs text-slate-500">Sinh viên được cấp</p>
-              <p className="font-semibold text-slate-900">
+              <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Sinh viên được cấp</p>
+              <p className="font-semibold text-[#181512] dark:text-[#FAF6F3]">
                 {data.studentName} {data.studentCode ? `(${data.studentCode})` : ''}
               </p>
             </div>
             <div>
-              <p className="text-xs text-slate-500">Sự kiện tham gia</p>
-              <p className="font-semibold text-slate-900">{data.eventTitle}</p>
+              <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Sự kiện tham gia</p>
+              <p className="font-semibold text-[#181512] dark:text-[#FAF6F3]">{data.eventTitle}</p>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <p className="text-xs text-slate-500">Đơn vị tổ chức</p>
-                <p className="font-medium text-slate-800">{data.organizationName}</p>
+                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Khoa / Đơn vị chủ trì</p>
+                <p className="font-medium text-[#2E2924] dark:text-[#E4DDD7]">{data.facultyName}</p>
               </div>
               <div>
-                <p className="text-xs text-slate-500">Ngày tổ chức</p>
-                <p className="font-medium text-slate-800">{formatDateTime(data.eventStartTime)}</p>
+                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Ngày tổ chức</p>
+                <p className="font-medium text-[#2E2924] dark:text-[#E4DDD7]">{formatDateTime(data.eventStartTime)}</p>
               </div>
             </div>
             <div>
-              <p className="text-xs text-slate-500">Thời điểm cấp chứng nhận</p>
-              <p className="font-medium text-slate-800">{formatDateTime(data.issuedAt)}</p>
+              <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Thời điểm cấp chứng nhận</p>
+              <p className="font-medium text-[#2E2924] dark:text-[#E4DDD7]">{formatDateTime(data.issuedAt)}</p>
             </div>
           </div>
 
-          <p className="flex items-center gap-1.5 text-xs text-slate-500">
+          <p className="flex items-center gap-1.5 text-xs text-[#7A7068] dark:text-[#9C9289]">
             <Award className="h-4 w-4 text-emerald-600" />
             Dữ liệu xác thực trực tiếp từ cơ sở dữ liệu Hệ thống Sự kiện Sinh viên (UniEvent).
           </p>

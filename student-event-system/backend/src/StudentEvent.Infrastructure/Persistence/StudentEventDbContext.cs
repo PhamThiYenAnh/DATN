@@ -11,16 +11,22 @@ public class StudentEventDbContext : DbContext
     }
 
     public DbSet<Faculty> Faculties => Set<Faculty>();
-    public DbSet<Organization> Organizations => Set<Organization>();
+    public DbSet<FacultyFollower> FacultyFollowers => Set<FacultyFollower>();
     public DbSet<User> Users => Set<User>();
     public DbSet<DrlCategory> DrlCategories => Set<DrlCategory>();
+    public DbSet<Semester> Semesters => Set<Semester>();
     public DbSet<Event> Events => Set<Event>();
+    public DbSet<EventApprovalLog> EventApprovalLogs => Set<EventApprovalLog>();
+    public DbSet<EventScannerAssignment> EventScannerAssignments => Set<EventScannerAssignment>();
     public DbSet<Registration> Registrations => Set<Registration>();
     public DbSet<CheckIn> CheckIns => Set<CheckIn>();
     public DbSet<Feedback> Feedbacks => Set<Feedback>();
     public DbSet<Certificate> Certificates => Set<Certificate>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<ReputationLog> ReputationLogs => Set<ReputationLog>();
+    public DbSet<AbsenceAppeal> AbsenceAppeals => Set<AbsenceAppeal>();
+    public DbSet<SuspiciousCheckInLog> SuspiciousCheckInLogs => Set<SuspiciousCheckInLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -39,7 +45,13 @@ public class StudentEventDbContext : DbContext
             }
             else if (entry.State == EntityState.Modified)
             {
-                entry.Entity.UpdatedAt = now;
+                var updatedProp = entry.Property(e => e.UpdatedAt);
+                if (!updatedProp.IsModified ||
+                    updatedProp.CurrentValue is null ||
+                    updatedProp.CurrentValue == updatedProp.OriginalValue)
+                {
+                    entry.Entity.UpdatedAt = now;
+                }
             }
         }
 

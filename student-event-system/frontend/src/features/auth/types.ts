@@ -13,6 +13,27 @@ export interface RegisterPayload {
   facultyId?: string | null;
 }
 
+export interface UpdateProfilePayload {
+  fullName: string;
+  phoneNumber?: string | null;
+  facultyId?: string | null;
+}
+
+export interface ChangePasswordPayload {
+  currentPassword: string;
+  newPassword: string;
+}
+
+export interface ForgotPasswordPayload {
+  email: string;
+}
+
+export interface ResetPasswordPayload {
+  email: string;
+  resetCode: string;
+  newPassword: string;
+}
+
 export interface AuthResult {
   accessToken: string;
   expiresAt: string;
@@ -26,4 +47,24 @@ export interface FacultyItem {
   code: string;
   name: string;
   description?: string | null;
+}
+
+export type ReputationReasonType =
+  | 'AttendedBonus'
+  | 'NoShowPenalty'
+  | 'IncompleteCheckOutPenalty'
+  | 'AppealRefund'
+  | 'AdminAdjustment';
+
+export interface ReputationLogItem {
+  id: string;
+  userId: string;
+  eventId?: string | null;
+  eventTitle?: string | null;
+  registrationId?: string | null;
+  delta: number;
+  scoreAfter: number;
+  reasonType: ReputationReasonType;
+  note: string;
+  createdAt: string;
 }

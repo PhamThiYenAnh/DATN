@@ -22,25 +22,40 @@ public class DrlController : ControllerBase
 
     [HttpGet("drl/my-summary")]
     [Authorize(Roles = "Student")]
-    public async Task<ActionResult<ApiResponse<DrlSummaryDto>>> GetMySummary(CancellationToken cancellationToken)
+    public async Task<ActionResult<ApiResponse<DrlSummaryDto>>> GetMySummary(
+        [FromQuery] Guid? semesterId,
+        CancellationToken cancellationToken)
     {
-        var result = await _drlService.GetMySummaryAsync(User.GetRequiredUserId(), cancellationToken);
+        var result = await _drlService.GetMySummaryAsync(
+            User.GetRequiredUserId(),
+            semesterId,
+            cancellationToken);
         return Ok(ApiResponse<DrlSummaryDto>.Ok(result));
     }
 
     [HttpGet("events/{eventId:guid}/export-drl")]
-    [Authorize(Roles = "Organizer,Admin")]
+    [Authorize(Roles = "EventManager,Admin")]
     public async Task<IActionResult> ExportEventDrl(Guid eventId, CancellationToken cancellationToken)
     {
-        var (bytes, fileName) = await _drlService.ExportEventDrlExcelAsync(eventId, cancellationToken);
+        var (bytes, fileName) = await _drlService.ExportEventDrlExcelAsync(
+            eventId,
+            User.GetRequiredUserId(),
+            User.GetRequiredRole(),
+            cancellationToken);
         return File(bytes, ExcelMimeType, fileName);
     }
 
     [HttpGet("drl/export-all")]
     [Authorize(Roles = "Admin")]
-    public async Task<IActionResult> ExportAllDrl(CancellationToken cancellationToken)
+    public async Task<IActionResult> ExportAllDrl(
+        [FromQuery] Guid? semesterId,
+        [FromQuery] Guid? facultyId,
+        CancellationToken cancellationToken)
     {
-        var (bytes, fileName) = await _drlService.ExportAllDrlExcelAsync(cancellationToken);
+        var (bytes, fileName) = await _drlService.ExportAllDrlExcelAsync(
+            semesterId,
+            facultyId,
+            cancellationToken);
         return File(bytes, ExcelMimeType, fileName);
     }
 }

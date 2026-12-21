@@ -1,20 +1,105 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, MapPin, QrCode } from 'lucide-react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  MapPin,
+  QrCode,
+  ShieldCheck,
+} from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { EventLocationMap, StudentMapPosition } from '@/components/ui/EventLocationMap';
 import { checkInApi } from '@/features/checkin/api';
 import { CheckInActionResult } from '@/features/checkin/types';
 import { QrCameraScanner } from '@/features/checkin/components/QrCameraScanner';
+import { eventsApi } from '@/features/events/api';
+import { EventDetail } from '@/features/events/types';
+import { registrationsApi } from '@/features/registrations/api';
 import { toast } from '@/store/toastStore';
+import { getDeviceFingerprintHash } from '@/utils/deviceFingerprint';
 import { formatDateTime } from '@/utils/formatDate';
+import { DEFAULT_CAMPUS_COORDS } from '@/utils/geo';
+
+interface ReferenceEventOption {
+  id: string;
+  title: string;
+  isRegistered: boolean;
+}
 
 export function CheckInPage() {
   const [qrToken, setQrToken] = useState('');
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [coords, setCoords] = useState<{ lat: number; lng: number; accuracy?: number } | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [result, setResult] = useState<CheckInActionResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  // Reference event for visual GPS map verification
+  const [refOptions, setRefOptions] = useState<ReferenceEventOption[]>([]);
+  const [selectedEventId, setSelectedEventId] = useState<string>('');
+  const [selectedEventDetail, setSelectedEventDetail] = useState<EventDetail | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      registrationsApi.getMyRegistrations().catch(() => []),
+      eventsApi.list({ status: 'Approved', pageSize: 15 }).catch(() => ({ items: [] })),
+    ]).then(([regs, evRes]) => {
+      if (!active) return;
+      const optionMap = new Map<string, ReferenceEventOption>();
+
+      regs
+        .filter((r) => r.status === 'Confirmed' || r.status === 'Attended')
+        .forEach((r) => {
+          if (!optionMap.has(r.eventId)) {
+            optionMap.set(r.eventId, {
+              id: r.eventId,
+              title: r.eventTitle,
+              isRegistered: true,
+            });
+          }
+        });
+
+      evRes.items.forEach((ev) => {
+        if (!optionMap.has(ev.id)) {
+          optionMap.set(ev.id, {
+            id: ev.id,
+            title: ev.title,
+            isRegistered: false,
+          });
+        }
+      });
+
+      const list = Array.from(optionMap.values());
+      setRefOptions(list);
+      if (list.length > 0 && !selectedEventId) {
+        setSelectedEventId(list[0].id);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!selectedEventId) {
+      setSelectedEventDetail(null);
+      return;
+    }
+    let active = true;
+    eventsApi
+      .getById(selectedEventId)
+      .then((detail) => {
+        if (active) setSelectedEventDetail(detail);
+      })
+      .catch(() => {
+        if (active) setSelectedEventDetail(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedEventId]);
 
   const captureLocation = useCallback(() => {
     setGpsError(null);
@@ -24,12 +109,16 @@ export function CheckInPage() {
     }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setCoords({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: Math.round(pos.coords.accuracy),
+        });
       },
       () => {
-        setGpsError('Chưa lấy được tọa độ GPS. Hãy cấp quyền Vị trí (Location) cho trình duyệt.');
+        setGpsError('Chưa lấy được tọa độ GPS. Vui lòng cấp quyền Vị trí (Location) cho trình duyệt.');
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
   }, []);
 
@@ -37,19 +126,40 @@ export function CheckInPage() {
     captureLocation();
   }, [captureLocation]);
 
+  const venueLat = selectedEventDetail?.latitude ?? DEFAULT_CAMPUS_COORDS.lat;
+  const venueLng = selectedEventDetail?.longitude ?? DEFAULT_CAMPUS_COORDS.lng;
+  const venueRadius = selectedEventDetail?.checkInRadiusMeters ?? 150;
+  const venueName = selectedEventDetail?.locationName ?? DEFAULT_CAMPUS_COORDS.label;
+
+  const studentMapPos = useMemo<StudentMapPosition | null>(() => {
+    if (!coords) return null;
+    return {
+      lat: coords.lat,
+      lng: coords.lng,
+      accuracy: coords.accuracy,
+      label: 'Vị trí GPS của bạn',
+    };
+  }, [coords]);
+
   async function submitToken(tokenValue: string) {
     if (!tokenValue.trim()) return;
     setLoading(true);
     setErrorMsg(null);
     setResult(null);
     try {
+      const deviceFingerprintHash = await getDeviceFingerprintHash();
       const res = await checkInApi.scanDynamic({
         qrToken: tokenValue.trim(),
         latitude: coords?.lat,
         longitude: coords?.lng,
+        deviceFingerprintHash,
+        gpsAccuracyMeters: coords?.accuracy,
       });
       setResult(res);
       setQrToken('');
+      if (res.eventId) {
+        setSelectedEventId(res.eventId);
+      }
       toast.success(
         `${res.actionPerformed === 'CheckIn' ? 'Check-in' : 'Check-out'} thành công sự kiện "${res.eventTitle}"!`
       );
@@ -68,23 +178,42 @@ export function CheckInPage() {
   }
 
   return (
-    <div className="mx-auto max-w-lg space-y-4">
-      <Card className="space-y-4">
-        <div className="flex items-center gap-2 text-brand-700">
-          <QrCode className="h-6 w-6" />
-          <h1 className="text-xl font-bold text-slate-900">Điểm danh QR động + GPS</h1>
+    <div className="mx-auto grid max-w-5xl grid-cols-1 gap-5 lg:grid-cols-12">
+      {/* Left: QR Scanner & Check-In Controls */}
+      <Card className="space-y-4 lg:col-span-6">
+        <div className="flex items-center gap-2.5 text-[#E05A10] dark:text-[#FF944D]">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDEEE3] dark:bg-[#F36F21]/18">
+            <QrCode className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div>
+            <h1 className="text-lg font-bold text-[#181512] dark:text-[#FAF6F3]">Điểm danh QR động + GPS</h1>
+            <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">
+              Quét mã QR động 30 giây chiếu tại hội trường và xác thực vị trí GPS.
+            </p>
+          </div>
         </div>
-        <p className="text-sm text-slate-500">
-          Quét mã QR động 30 giây chiếu trên màn hình hội trường. Hệ thống tự động xác thực tọa độ GPS trong bán kính cho phép.
-        </p>
 
-        {/* GPS Banner */}
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
-          <div className="flex items-center gap-2 text-slate-700">
-            <MapPin className="h-4 w-4 shrink-0 text-brand-600" />
+        {/* GPS Status Banner */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EFEAE4] bg-[#FAF7F4] p-3 text-xs text-[#3F3832] dark:border-[#2B2623] dark:bg-[#211E1B] dark:text-[#C7BEB6]">
+          <div className="flex items-center gap-2">
+            <MapPin className="h-4 w-4 shrink-0 text-[#F36F21] dark:text-[#FF944D]" aria-hidden="true" />
             {coords ? (
               <span>
-                GPS sẵn sàng: <strong>{coords.lat.toFixed(5)}, {coords.lng.toFixed(5)}</strong>
+                GPS sẵn sàng:{' '}
+                <strong className="font-mono">
+                  {coords.lat.toFixed(5)}, {coords.lng.toFixed(5)}
+                </strong>
+                {coords.accuracy != null && (
+                  <span
+                    className={
+                      coords.accuracy > 250
+                        ? ' ml-1.5 font-semibold text-rose-600 dark:text-rose-400'
+                        : ' ml-1.5 text-emerald-700 dark:text-emerald-400'
+                    }
+                  >
+                    (±{coords.accuracy}m)
+                  </span>
+                )}
               </span>
             ) : (
               <span>{gpsError || 'Đang xác định tọa độ GPS...'}</span>
@@ -95,13 +224,20 @@ export function CheckInPage() {
           </Button>
         </div>
 
+        <div className="flex items-center gap-2 rounded-xl border border-[#FAD4B8] bg-[#FFF5EE] px-3 py-2 text-[11px] text-[#93360C] dark:border-[#F36F21]/30 dark:bg-[#F36F21]/12 dark:text-[#FFD0AD]">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-[#F36F21] dark:text-[#FF944D]" aria-hidden="true" />
+          <span>
+            Bảo mật chống điểm danh hộ đang bật: mỗi thiết bị chỉ quét QR động cho 1 sinh viên trong cùng sự kiện.
+          </span>
+        </div>
+
         {/* Camera QR Scanner */}
         <QrCameraScanner onScan={(decoded) => void submitToken(decoded)} />
 
         {/* Manual fallback */}
-        <form onSubmit={handleFormSubmit} className="space-y-3 border-t border-slate-100 pt-3">
-          <label className="block text-xs font-medium text-slate-600">
-            Hoặc dán chuỗi mã QR động (khi test trên máy tính không có camera):
+        <form onSubmit={handleFormSubmit} className="space-y-3 border-t border-[#EFEAE4] pt-3 dark:border-[#2B2623]">
+          <label className="block text-xs font-medium text-[#5C534D] dark:text-[#C7BEB6]">
+            Hoặc nhập / dán chuỗi mã QR động thủ công:
           </label>
           <input
             type="text"
@@ -109,7 +245,7 @@ export function CheckInPage() {
             value={qrToken}
             onChange={(e) => setQrToken(e.target.value)}
             placeholder="Dán mã QR động từ màn hình chiếu..."
-            className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:border-brand-500 focus:outline-none"
+            className="w-full rounded-xl border border-[#E2DAD1] bg-white px-3 py-2.5 text-sm text-[#181512] placeholder:text-[#8A8078] focus:border-[#F36F21] focus:outline-none dark:border-[#38322D] dark:bg-[#161412] dark:text-[#FAF6F3]"
           />
           <Button type="submit" disabled={loading} className="w-full" size="lg">
             {loading ? 'Đang xác thực QR & GPS...' : 'Xác nhận Điểm danh'}
@@ -117,8 +253,8 @@ export function CheckInPage() {
         </form>
 
         {result && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+          <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200">
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
             <div className="space-y-0.5">
               <p className="font-bold">
                 {result.actionPerformed === 'CheckIn' ? 'Check-in' : 'Check-out'} thành công!
@@ -134,11 +270,57 @@ export function CheckInPage() {
         )}
 
         {errorMsg && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
-            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+          <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-200">
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" aria-hidden="true" />
             <p>{errorMsg}</p>
           </div>
         )}
+      </Card>
+
+      {/* Right: Visual GPS Radius & Live Position Comparison Map */}
+      <Card className="space-y-4 lg:col-span-6">
+        <div className="space-y-1">
+          <h2 className="text-base font-bold text-[#181512] dark:text-[#FAF6F3]">
+            Bản đồ Đối chiếu Vùng Điểm danh GPS
+          </h2>
+          <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">
+            Hiển thị ghim hội trường, vòng tròn bán kính hợp lệ và vị trí GPS hiện tại của bạn theo thời gian thực.
+          </p>
+        </div>
+
+        {refOptions.length > 0 && (
+          <div>
+            <label
+              htmlFor="checkin-map-event"
+              className="mb-1 block text-xs font-semibold text-[#5C534D] dark:text-[#C7BEB6]"
+            >
+              Sự kiện đối chiếu trên bản đồ:
+            </label>
+            <select
+              id="checkin-map-event"
+              value={selectedEventId}
+              onChange={(e) => setSelectedEventId(e.target.value)}
+              className="w-full rounded-xl border border-[#E2DAD1] bg-white px-3 py-2 text-xs font-medium text-[#181512] focus:border-[#F36F21] focus:outline-none dark:border-[#38322D] dark:bg-[#161412] dark:text-[#FAF6F3]"
+            >
+              {refOptions.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.isRegistered ? '★ [Đã ĐK] ' : ''}
+                  {opt.title}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <EventLocationMap
+          latitude={venueLat}
+          longitude={venueLng}
+          radiusMeters={venueRadius}
+          locationName={venueName}
+          editable={false}
+          studentPosition={studentMapPos}
+          heightClass="h-[360px]"
+        />
       </Card>
     </div>
   );

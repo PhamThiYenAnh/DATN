@@ -14,17 +14,23 @@ public class EventRepository : Repository<Event>, IEventRepository
     public async Task<Event?> GetByIdWithDetailsAsync(Guid id, CancellationToken cancellationToken = default) =>
         await DbSet
             .AsNoTracking()
-            .Include(e => e.Organization)
+            .Include(e => e.Faculty)
             .Include(e => e.DrlCategory)
+            .Include(e => e.Semester)
+            .Include(e => e.ManagerUser)
+            .Include(e => e.ScannerAssignments)
+                .ThenInclude(a => a.ScannerUser)
             .FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
 
     public async Task<Event?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default)
     {
         if (Context.Database.IsRelational())
         {
-            return await DbSet
-                .FromSqlInterpolated($"SELECT * FROM events WHERE \"Id\" = {id} FOR UPDATE")
-                .FirstOrDefaultAsync(cancellationToken);
+            var rows = await DbSet
+                .FromSqlInterpolated($"SELECT *, xmin FROM events WHERE \"Id\" = {id} FOR UPDATE")
+                .ToListAsync(cancellationToken);
+
+            return rows.FirstOrDefault();
         }
 
         return await DbSet.FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
@@ -32,19 +38,23 @@ public class EventRepository : Repository<Event>, IEventRepository
 
     public async Task<(IReadOnlyList<Event> Items, int TotalCount)> GetPagedAsync(
         string? search,
-        EventStatus? status,
+        IReadOnlyCollection<EventStatus>? allowedStatuses,
         Guid? drlCategoryId,
-        Guid? organizationId,
+        Guid? facultyId,
         DateTimeOffset? fromDate,
         DateTimeOffset? toDate,
         int page,
         int pageSize,
+        Guid? restrictNonPublicToManagerId = null,
         CancellationToken cancellationToken = default)
     {
         var query = DbSet
             .AsNoTracking()
-            .Include(e => e.Organization)
+            .Include(e => e.Faculty)
             .Include(e => e.DrlCategory)
+            .Include(e => e.Semester)
+            .Include(e => e.ManagerUser)
+            .Include(e => e.ScannerAssignments)
             .AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -53,12 +63,22 @@ public class EventRepository : Repository<Event>, IEventRepository
             query = query.Where(e =>
                 e.Title.ToLower().Contains(term) ||
                 e.LocationName.ToLower().Contains(term) ||
-                e.Organization.Name.ToLower().Contains(term));
+                e.Faculty.Name.ToLower().Contains(term) ||
+                e.ManagerUser.FullName.ToLower().Contains(term));
         }
 
-        if (status.HasValue)
+        if (allowedStatuses is { Count: > 0 })
         {
-            query = query.Where(e => e.Status == status.Value);
+            query = query.Where(e => allowedStatuses.Contains(e.Status));
+        }
+
+        if (restrictNonPublicToManagerId.HasValue)
+        {
+            var managerId = restrictNonPublicToManagerId.Value;
+            query = query.Where(e =>
+                e.Status == EventStatus.Approved ||
+                e.Status == EventStatus.Completed ||
+                e.ManagerUserId == managerId);
         }
 
         if (drlCategoryId.HasValue)
@@ -66,9 +86,9 @@ public class EventRepository : Repository<Event>, IEventRepository
             query = query.Where(e => e.DrlCategoryId == drlCategoryId.Value);
         }
 
-        if (organizationId.HasValue)
+        if (facultyId.HasValue)
         {
-            query = query.Where(e => e.OrganizationId == organizationId.Value);
+            query = query.Where(e => e.FacultyId == facultyId.Value);
         }
 
         if (fromDate.HasValue)
@@ -94,23 +114,23 @@ public class EventRepository : Repository<Event>, IEventRepository
         return (items, totalCount);
     }
 
-    public async Task<IReadOnlyList<Event>> GetByOrganizerAsync(
-        Guid? organizationId,
-        Guid creatorUserId,
+    public async Task<IReadOnlyList<Event>> GetManagedEventsAsync(
+        Guid actorUserId,
         bool includeAllForAdmin,
         CancellationToken cancellationToken = default)
     {
         var query = DbSet
             .AsNoTracking()
-            .Include(e => e.Organization)
+            .Include(e => e.Faculty)
             .Include(e => e.DrlCategory)
+            .Include(e => e.Semester)
+            .Include(e => e.ManagerUser)
+            .Include(e => e.ScannerAssignments)
             .AsQueryable();
 
         if (!includeAllForAdmin)
         {
-            query = query.Where(e =>
-                e.CreatedByUserId == creatorUserId ||
-                (organizationId.HasValue && e.OrganizationId == organizationId.Value));
+            query = query.Where(e => e.ManagerUserId == actorUserId);
         }
 
         return await query
@@ -118,11 +138,28 @@ public class EventRepository : Repository<Event>, IEventRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Event>> GetAssignedForScannerAsync(
+        Guid scannerUserId,
+        CancellationToken cancellationToken = default) =>
+        await DbSet
+            .AsNoTracking()
+            .Include(e => e.Faculty)
+            .Include(e => e.DrlCategory)
+            .Include(e => e.Semester)
+            .Include(e => e.ManagerUser)
+            .Include(e => e.ScannerAssignments)
+            .Where(e => e.ScannerAssignments.Any(a => a.ScannerUserId == scannerUserId))
+            .OrderBy(e => e.StartTime)
+            .ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyList<Event>> GetPendingAsync(CancellationToken cancellationToken = default) =>
         await DbSet
             .AsNoTracking()
-            .Include(e => e.Organization)
+            .Include(e => e.Faculty)
             .Include(e => e.DrlCategory)
+            .Include(e => e.Semester)
+            .Include(e => e.ManagerUser)
+            .Include(e => e.ScannerAssignments)
             .Where(e => e.Status == EventStatus.Pending)
             .OrderBy(e => e.StartTime)
             .ToListAsync(cancellationToken);
@@ -135,14 +172,33 @@ public class EventRepository : Repository<Event>, IEventRepository
         CancellationToken cancellationToken = default)
     {
         var normalizedLoc = locationName.Trim().ToLower();
+        var startUtc = startTime.ToUniversalTime();
+        var endUtc = endTime.ToUniversalTime();
         return await DbSet
             .AsNoTracking()
             .Where(e =>
                 e.Id != excludeEventId &&
                 e.Status == EventStatus.Approved &&
                 e.LocationName.ToLower() == normalizedLoc &&
-                e.StartTime < endTime &&
-                e.EndTime > startTime)
+                e.StartTime < endUtc &&
+                e.EndTime > startUtc)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Event>> GetApprovedOpenForRegistrationAsync(
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        var targetUtc = utcNow.ToUniversalTime();
+        return await DbSet
+            .AsNoTracking()
+            .Include(e => e.Faculty)
+            .Include(e => e.DrlCategory)
+            .Include(e => e.Semester)
+            .Include(e => e.ManagerUser)
+            .Include(e => e.ScannerAssignments)
+            .Where(e => e.Status == EventStatus.Approved && e.RegistrationDeadline > targetUtc)
+            .OrderBy(e => e.StartTime)
             .ToListAsync(cancellationToken);
     }
 }

@@ -23,7 +23,8 @@ public class RegistrationServiceTests
         var hasher = new BcryptPasswordHasher();
         await DbInitializer.SeedAsync(context, hasher);
 
-        var ev = await context.Events.FirstAsync();
+        // Pick an event with 0 seeded registrations and plenty of future lead time (> 2h)
+        var ev = await context.Events.FirstAsync(e => e.RegisteredCount == 0);
         ev.MaxCapacity = 1;
         await context.SaveChangesAsync();
 
@@ -31,28 +32,40 @@ public class RegistrationServiceTests
         var student1 = students[0];
         var student2 = students[1];
 
+        var eventRepo = new EventRepository(context);
+        var regRepo = new RegistrationRepository(context);
+        var userRepo = new UserRepository(context);
+        var notifRepo = new NotificationRepository(context);
+        var clock = new SystemDateTimeProvider();
+        var emailService = new RecordingEmailService();
+        var waitlistService = new WaitlistPromotionService(
+            eventRepo,
+            regRepo,
+            userRepo,
+            notifRepo,
+            emailService,
+            clock);
+
         var service = new RegistrationService(
-            new EventRepository(context),
-            new RegistrationRepository(context),
-            new UserRepository(context),
-            new NotificationRepository(context),
+            eventRepo,
+            regRepo,
+            userRepo,
+            notifRepo,
+            waitlistService,
             new UnitOfWork(context),
-            new SystemDateTimeProvider(),
+            clock,
             new RegisterEventRequestValidator());
 
-        // Student 1 gets Confirmed slot + TicketCode
         var reg1 = await service.RegisterAsync(student1.Id, new RegisterEventRequest(ev.Id));
         reg1.Status.Should().Be(RegistrationStatus.Confirmed);
         reg1.TicketCode.Should().NotBeNullOrWhiteSpace();
 
-        // Student 2 is placed on Waitlist (no TicketCode yet)
         var reg2 = await service.RegisterAsync(student2.Id, new RegisterEventRequest(ev.Id));
         reg2.Status.Should().Be(RegistrationStatus.Waitlisted);
         reg2.TicketCode.Should().BeNull();
 
         (await context.Events.FindAsync(ev.Id))!.RegisteredCount.Should().Be(1);
 
-        // Student 1 cancels -> Student 2 is automatically promoted, issued a TicketCode, and notified
         var cancelled = await service.CancelByEventAsync(student1.Id, ev.Id);
         cancelled.Status.Should().Be(RegistrationStatus.Cancelled);
 

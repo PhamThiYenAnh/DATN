@@ -10,9 +10,9 @@ export interface MonthlyEventStat {
   attendedCount: number;
 }
 
-export interface TopOrganization {
-  organizationId: string;
-  organizationName: string;
+export interface TopFaculty {
+  facultyId: string;
+  facultyName: string;
   eventCount: number;
   totalRegistrations: number;
 }
@@ -37,7 +37,7 @@ export interface AdminDashboardData {
   actualAttendanceRate: number;
   eventsByStatus: StatusCount[];
   monthlyStats: MonthlyEventStat[];
-  topOrganizations: TopOrganization[];
+  topFaculties: TopFaculty[];
   noShowWarnings: NoShowWarning[];
 }
 
@@ -46,7 +46,7 @@ export interface RatingBucket {
   count: number;
 }
 
-export interface OrganizerEventAnalytics {
+export interface ManagerEventAnalytics {
   eventId: string;
   eventTitle: string;
   status: string;
@@ -57,16 +57,19 @@ export interface OrganizerEventAnalytics {
   checkInRate: number;
   averageRating: number;
   feedbackCount: number;
+  assignedScannerCount: number;
   ratingDistribution: RatingBucket[];
 }
 
-export interface OrganizerDashboardData {
-  organizationName: string;
+export interface ManagerDashboardData {
+  managerName: string;
+  facultyName: string;
   totalEvents: number;
   approvedEvents: number;
   pendingEvents: number;
+  totalAssignedScanners: number;
   overallAttendanceRate: number;
   overallAverageRating: number;
   overallRatingDistribution: RatingBucket[];
-  events: OrganizerEventAnalytics[];
+  events: ManagerEventAnalytics[];
 }

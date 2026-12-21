@@ -1,0 +1,207 @@
+name: CI - Student Event Management System
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: true
+
+jobs:
+  # ============================================================================
+  # Job 1: Backend (.NET 8 + PostgreSQL 16 + EF Core Migrations + xUnit Tests)
+  # ============================================================================
+  backend-verify:
+    name: Backend Verify (.NET 8 + PostgreSQL 16)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: student_event_db
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d student_event_db"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    defaults:
+      run:
+        working-directory: student-event-system/backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('student-event-system/backend/**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore NuGet dependencies
+        run: dotnet restore StudentEvent.sln
+
+      - name: Build solution (Release)
+        run: dotnet build StudentEvent.sln --configuration Release --no-restore
+
+      - name: Initialize PostgreSQL extensions and Hangfire schema
+        working-directory: .
+        env:
+          PGPASSWORD: postgres_ci_password
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
+          fi
+          psql -h localhost -p 5432 -U postgres -d student_event_db -v ON_ERROR_STOP=1 -f student-event-system/infra/postgres/init.sql
+
+      - name: Install EF Core CLI (dotnet-ef 8.0.11)
+        run: |
+          dotnet tool update --global dotnet-ef --version 8.0.11
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+      - name: Apply EF Core migrations against PostgreSQL 16
+        env:
+          ConnectionStrings__DefaultConnection: Host=localhost;Port=5432;Database=student_event_db;Username=postgres;Password=postgres_ci_password;Include Error Detail=true
+        run: |
+          dotnet ef database update \
+            --project src/StudentEvent.Infrastructure/StudentEvent.Infrastructure.csproj \
+            --startup-project src/StudentEvent.API/StudentEvent.API.csproj \
+            --configuration Release \
+            --no-build \
+            --verbose
+
+      - name: Verify applied migrations and database tables
+        env:
+          PGPASSWORD: postgres_ci_password
+        run: |
+          psql -h localhost -p 5432 -U postgres -d student_event_db -v ON_ERROR_STOP=1 \
+            -c 'SELECT "MigrationId", "ProductVersion" FROM "__EFMigrationsHistory" ORDER BY "MigrationId";'
+          psql -h localhost -p 5432 -U postgres -d student_event_db -v ON_ERROR_STOP=1 \
+            -c '\dt public.*'
+
+      - name: Run full test suite (Release)
+        env:
+          ConnectionStrings__DefaultConnection: Host=localhost;Port=5432;Database=student_event_db;Username=postgres;Password=postgres_ci_password;Include Error Detail=true
+        run: |
+          dotnet test StudentEvent.sln \
+            --configuration Release \
+            --no-build \
+            --verbosity normal \
+            --logger "trx;LogFileName=test-results.trx" \
+            --results-directory ./TestResults
+
+      - name: Upload test results artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-results
+          path: student-event-system/backend/TestResults/**/*.trx
+          if-no-files-found: ignore
+
+  # ============================================================================
+  # Job 2: Frontend (Node.js 20 + TypeScript strict check + Vite production build)
+  # ============================================================================
+  frontend-verify:
+    name: Frontend Verify (Node 20 + TypeScript + Vite)
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: student-event-system/frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: student-event-system/frontend/package-lock.json
+
+      - name: Install dependencies (npm ci)
+        run: npm ci
+
+      - name: TypeScript type check (tsc --noEmit)
+        run: npx tsc --noEmit
+
+      - name: Production bundle build (npm run build)
+        env:
+          VITE_API_BASE_URL: /api
+        run: npm run build
+
+      - name: Verify build output exists
+        run: |
+          test -f dist/index.html
+          ls -lh dist/
+
+  # ============================================================================
+  # Job 3: Multi-stage Docker Build & Compose Validation
+  # ============================================================================
+  docker-build-check:
+    name: Docker Multi-Stage Build Check
+    runs-on: ubuntu-latest
+    needs:
+      - backend-verify
+      - frontend-verify
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Backend Docker image (multi-stage)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./student-event-system/backend
+          file: ./student-event-system/backend/Dockerfile
+          push: false
+          tags: student-event-api:ci-check
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build Frontend Docker image (multi-stage)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./student-event-system/frontend
+          file: ./student-event-system/frontend/Dockerfile
+          build-args: |
+            VITE_API_BASE_URL=/api
+          push: false
+          tags: student-event-frontend:ci-check
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Validate Docker Compose manifests (Base + LAN HTTPS Override)
+        run: |
+          docker compose -f student-event-system/docker-compose.yml config --quiet
+          docker compose -f student-event-system/docker-compose.yml -f ops/lan-https-demo/docker-compose.lan-https.yml config --quiet

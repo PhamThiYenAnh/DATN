@@ -81,7 +81,12 @@ axiosClient.interceptors.response.use(
       originalRequest?.url?.includes(ENDPOINTS.AUTH.REGISTER) ||
       originalRequest?.url?.includes(ENDPOINTS.AUTH.REFRESH);
 
-    if (error.response?.status === 401 && originalRequest && !originalRequest._retry && !isAuthEndpoint) {
+    if (
+      error.response?.status === 401 &&
+      originalRequest &&
+      !originalRequest._retry &&
+      !isAuthEndpoint
+    ) {
       const currentRefresh = useAuthStore.getState().refreshToken;
       if (!currentRefresh) {
         useAuthStore.getState().logout();
@@ -110,7 +115,7 @@ axiosClient.interceptors.response.use(
         processQueue(null, accessToken);
         originalRequest.headers.Authorization = `Bearer ${accessToken}`;
         return axiosClient(originalRequest);
-      } catch (refreshErr) {
+      } catch {
         const err = new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
         processQueue(err, null);
         useAuthStore.getState().logout();
@@ -120,14 +125,30 @@ axiosClient.interceptors.response.use(
       }
     }
 
-    const validationErrors = error.response?.data?.errors;
+    let payload = error.response?.data as ApiResponse<unknown> | Blob | undefined;
+    if (
+      payload instanceof Blob &&
+      payload.type.toLowerCase().includes('json')
+    ) {
+      try {
+        const text = await payload.text();
+        payload = JSON.parse(text) as ApiResponse<unknown>;
+      } catch {
+        payload = undefined;
+      }
+    }
+
+    const parsedApiError =
+      payload && !(payload instanceof Blob) ? payload : undefined;
+
+    const validationErrors = parsedApiError?.errors;
     const firstFieldError = validationErrors
       ? Object.values(validationErrors).flat()[0]
       : undefined;
 
     const message =
       firstFieldError ||
-      error.response?.data?.message ||
+      parsedApiError?.message ||
       error.message ||
       'Không thể kết nối tới máy chủ. Vui lòng thử lại.';
 

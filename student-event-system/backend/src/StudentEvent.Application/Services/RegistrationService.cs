@@ -11,33 +11,39 @@ namespace StudentEvent.Application.Services;
 
 public class RegistrationService : IRegistrationService
 {
-    private const int MaxConcurrencyRetries = 3;
+    private const int MaxConcurrencyRetries = 5;
     private static readonly TimeSpan MinimumCancelLeadTime = TimeSpan.FromHours(2);
 
     private readonly IEventRepository _eventRepository;
     private readonly IRegistrationRepository _registrationRepository;
     private readonly IUserRepository _userRepository;
     private readonly INotificationRepository _notificationRepository;
+    private readonly IWaitlistPromotionService _waitlistPromotionService;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IDateTimeProvider _clock;
     private readonly IValidator<RegisterEventRequest> _registerValidator;
+    private readonly IRealtimeNotifier _realtimeNotifier;
 
     public RegistrationService(
         IEventRepository eventRepository,
         IRegistrationRepository registrationRepository,
         IUserRepository userRepository,
         INotificationRepository notificationRepository,
+        IWaitlistPromotionService waitlistPromotionService,
         IUnitOfWork unitOfWork,
         IDateTimeProvider clock,
-        IValidator<RegisterEventRequest> registerValidator)
+        IValidator<RegisterEventRequest> registerValidator,
+        IRealtimeNotifier? realtimeNotifier = null)
     {
         _eventRepository = eventRepository;
         _registrationRepository = registrationRepository;
         _userRepository = userRepository;
         _notificationRepository = notificationRepository;
+        _waitlistPromotionService = waitlistPromotionService;
         _unitOfWork = unitOfWork;
         _clock = clock;
         _registerValidator = registerValidator;
+        _realtimeNotifier = realtimeNotifier ?? NoOpRealtimeNotifier.Instance;
     }
 
     public async Task<RegistrationDto> RegisterAsync(
@@ -51,15 +57,21 @@ public class RegistrationService : IRegistrationService
         {
             try
             {
-                return await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+                var (dto, createdNotif) = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
                 {
                     var student = await _userRepository.GetByIdAsync(studentId, ct)
                         ?? throw new NotFoundException("Không tìm thấy tài khoản sinh viên.", "USER_NOT_FOUND");
 
+                    if (!student.IsActive)
+                    {
+                        throw new ForbiddenException("Tài khoản sinh viên đang bị vô hiệu hóa.", "ACCOUNT_INACTIVE");
+                    }
+
                     if (student.IsLocked(_clock.UtcNow))
                     {
+                        var lockedLocal = student.LockedUntil!.Value.ToOffset(TimeSpan.FromHours(7));
                         throw new ForbiddenException(
-                            $"Tài khoản đang bị khóa đăng ký sự kiện đến {student.LockedUntil:dd/MM/yyyy HH:mm} UTC.",
+                            $"Tài khoản đang bị khóa đăng ký sự kiện đến {lockedLocal:dd/MM/yyyy HH:mm} (GMT+7).",
                             "STUDENT_LOCKED");
                     }
 
@@ -105,37 +117,56 @@ public class RegistrationService : IRegistrationService
                     {
                         ev.IncrementRegisteredCount();
                         _eventRepository.Update(ev);
-                        ticketCode = GenerateTicketCode();
+                        ticketCode = GenerateTicketCode(_clock.UtcNow);
                     }
 
+                    var now = _clock.UtcNow;
                     var registration = new Registration
                     {
                         EventId = ev.Id,
                         StudentId = studentId,
-                        RoleType = request.RoleType,
                         Status = status,
                         TicketCode = ticketCode,
-                        RegisteredAt = _clock.UtcNow
+                        RegisteredAt = now
                     };
 
                     await _registrationRepository.AddAsync(registration, ct);
 
+                    Notification? notif = null;
                     if (status == RegistrationStatus.Confirmed)
                     {
-                        await _notificationRepository.AddAsync(new Notification
+                        notif = new Notification
                         {
                             UserId = studentId,
                             Title = "Đăng ký sự kiện thành công",
                             Content = $"Bạn đã có suất chính thức cho sự kiện \"{ev.Title}\". Mã vé: {ticketCode}.",
                             Type = NotificationType.RegistrationConfirmed,
-                            ReferenceUrl = "/student/registrations"
-                        }, ct);
+                            ReferenceUrl = "/student/registrations",
+                            CreatedAt = now
+                        };
+                        await _notificationRepository.AddAsync(notif, ct);
                     }
 
                     await _unitOfWork.SaveChangesAsync(ct);
 
-                    return MapDto(registration, ev);
+                    return (MapDto(registration, ev), notif);
                 }, cancellationToken);
+
+                if (createdNotif is not null)
+                {
+                    await _realtimeNotifier.NotifyUserAsync(
+                        createdNotif.UserId,
+                        new RealtimeNotificationPayload(
+                            createdNotif.Id,
+                            createdNotif.Title,
+                            createdNotif.Content,
+                            createdNotif.Type,
+                            createdNotif.ReferenceUrl,
+                            createdNotif.CreatedAt),
+                        cancellationToken);
+                }
+
+                return dto;
             }
             catch (ConflictException ex) when (ex.ErrorCode == "CONCURRENCY_CONFLICT" && attempt < MaxConcurrencyRetries)
             {
@@ -151,62 +182,67 @@ public class RegistrationService : IRegistrationService
         Guid eventId,
         CancellationToken cancellationToken = default)
     {
-        return await _unitOfWork.ExecuteInTransactionAsync(async ct =>
+        for (var attempt = 1; attempt <= MaxConcurrencyRetries; attempt++)
         {
-            var ev = await _eventRepository.GetByIdForUpdateAsync(eventId, ct)
-                ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
-
-            var registration = await _registrationRepository.GetActiveByEventAndStudentAsync(eventId, studentId, ct)
-                ?? throw new NotFoundException("Bạn chưa có lượt đăng ký hoạt động nào cho sự kiện này.", "REGISTRATION_NOT_FOUND");
-
-            if (registration.Status is RegistrationStatus.Attended or RegistrationStatus.NoShow)
+            try
             {
-                throw new ConflictException("Không thể hủy lượt đăng ký đã điểm danh hoặc đã kết thúc.", "INVALID_REGISTRATION_STATE");
-            }
-
-            // Must cancel at least 2 hours before event start time
-            if (ev.StartTime - _clock.UtcNow < MinimumCancelLeadTime)
-            {
-                throw new ConflictException(
-                    "Chỉ được phép hủy đăng ký trước giờ diễn ra sự kiện ít nhất 2 giờ.",
-                    "CANCEL_WINDOW_CLOSED");
-            }
-
-            var wasConfirmed = registration.Status == RegistrationStatus.Confirmed;
-            registration.Status = RegistrationStatus.Cancelled;
-            registration.CancelledAt = _clock.UtcNow;
-            registration.UpdatedAt = _clock.UtcNow;
-            _registrationRepository.Update(registration);
-
-            if (wasConfirmed)
-            {
-                var nextWaitlisted = await _registrationRepository.GetNextWaitlistedAsync(ev.Id, ct);
-                if (nextWaitlisted is not null)
+                var (dto, ev, promoted) = await _unitOfWork.ExecuteInTransactionAsync(async ct =>
                 {
-                    nextWaitlisted.Status = RegistrationStatus.Confirmed;
-                    nextWaitlisted.TicketCode ??= GenerateTicketCode();
-                    nextWaitlisted.UpdatedAt = _clock.UtcNow;
-                    _registrationRepository.Update(nextWaitlisted);
+                    var targetEvent = await _eventRepository.GetByIdForUpdateAsync(eventId, ct)
+                        ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
 
-                    await _notificationRepository.AddAsync(new Notification
+                    var registration = await _registrationRepository.GetActiveByEventAndStudentAsync(eventId, studentId, ct)
+                        ?? throw new NotFoundException("Bạn chưa có lượt đăng ký hoạt động nào cho sự kiện này.", "REGISTRATION_NOT_FOUND");
+
+                    if (registration.Status is RegistrationStatus.Attended or RegistrationStatus.NoShow or RegistrationStatus.Excused)
                     {
-                        UserId = nextWaitlisted.StudentId,
-                        Title = "Bạn đã được đôn từ danh sách chờ!",
-                        Content = $"Bạn đã có suất chính thức tham gia sự kiện \"{ev.Title}\". Mã vé: {nextWaitlisted.TicketCode}.",
-                        Type = NotificationType.WaitlistPromoted,
-                        ReferenceUrl = "/student/registrations"
-                    }, ct);
-                }
-                else
-                {
-                    ev.DecrementRegisteredCount();
-                    _eventRepository.Update(ev);
-                }
-            }
+                        throw new ConflictException("Không thể hủy lượt đăng ký đã điểm danh hoặc đã kết thúc.", "INVALID_REGISTRATION_STATE");
+                    }
 
-            await _unitOfWork.SaveChangesAsync(ct);
-            return MapDto(registration, ev);
-        }, cancellationToken);
+                    if (targetEvent.StartTime - _clock.UtcNow < MinimumCancelLeadTime)
+                    {
+                        throw new ConflictException(
+                            "Chỉ được phép hủy đăng ký trước giờ diễn ra sự kiện ít nhất 2 giờ.",
+                            "CANCEL_WINDOW_CLOSED");
+                    }
+
+                    var wasConfirmed = registration.Status == RegistrationStatus.Confirmed;
+                    var now = _clock.UtcNow;
+                    registration.Status = RegistrationStatus.Cancelled;
+                    registration.CancelledAt = now;
+                    registration.UpdatedAt = now;
+                    _registrationRepository.Update(registration);
+
+                    IReadOnlyList<PromotedRegistrationInfo> promotedList = Array.Empty<PromotedRegistrationInfo>();
+                    if (wasConfirmed)
+                    {
+                        targetEvent.DecrementRegisteredCount();
+                        _eventRepository.Update(targetEvent);
+
+                        if (targetEvent.Status == EventStatus.Approved)
+                        {
+                            promotedList = await _waitlistPromotionService.PromoteEligibleAsync(targetEvent, ct);
+                        }
+                    }
+
+                    await _unitOfWork.SaveChangesAsync(ct);
+                    return (MapDto(registration, targetEvent), targetEvent, promotedList);
+                }, cancellationToken);
+
+                if (promoted.Count > 0)
+                {
+                    await _waitlistPromotionService.SendPromotionEmailsAsync(ev, promoted, cancellationToken);
+                }
+
+                return dto;
+            }
+            catch (ConflictException ex) when (ex.ErrorCode == "CONCURRENCY_CONFLICT" && attempt < MaxConcurrencyRetries)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(25 * attempt), cancellationToken);
+            }
+        }
+
+        throw new ConflictException("Hệ thống đang bận xử lý hủy đăng ký đồng thời. Vui lòng thử lại.", "CONCURRENCY_CONFLICT");
     }
 
     public async Task<IReadOnlyList<RegistrationDto>> GetMyRegistrationsAsync(
@@ -219,11 +255,22 @@ public class RegistrationService : IRegistrationService
 
     public async Task<EventRegistrationsSummaryDto> GetEventRegistrationsAsync(
         Guid eventId,
+        Guid actorUserId,
+        UserRole actorRole,
         string? studentCodeSearch = null,
         CancellationToken cancellationToken = default)
     {
         var ev = await _eventRepository.GetByIdAsync(eventId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy sự kiện.", "EVENT_NOT_FOUND");
+
+        await EventOwnershipHelper.EnsureCanManageEventAsync(
+            ev,
+            actorUserId,
+            actorRole,
+            _userRepository,
+            "Bạn không có quyền xem danh sách đăng ký của sự kiện thuộc Chủ nhiệm khác.",
+            "FORBIDDEN_EVENT",
+            cancellationToken);
 
         var allRegs = await _registrationRepository.GetByEventIdAsync(eventId, null, cancellationToken);
         var filtered = string.IsNullOrWhiteSpace(studentCodeSearch)
@@ -246,7 +293,6 @@ public class RegistrationService : IRegistrationService
                 r.Student?.FullName ?? string.Empty,
                 r.Student?.Email ?? string.Empty,
                 r.Student?.Faculty?.Name,
-                r.RoleType,
                 r.Status,
                 r.TicketCode,
                 r.RegisteredAt,
@@ -254,10 +300,10 @@ public class RegistrationService : IRegistrationService
                 r.CheckIn?.CheckOutTime)).ToList());
     }
 
-    private static string GenerateTicketCode()
+    private static string GenerateTicketCode(DateTimeOffset utcNow)
     {
         var hex = Convert.ToHexString(RandomNumberGenerator.GetBytes(5));
-        return $"EVT-{DateTimeOffset.UtcNow:yyMMdd}-{hex}";
+        return $"DNU-{utcNow:yyMMdd}-{hex}";
     }
 
     private static RegistrationDto MapDto(Registration r, Event? ev) => new(
@@ -270,7 +316,6 @@ public class RegistrationService : IRegistrationService
         ev?.DrlPoints ?? 0,
         ev?.RequireCheckOut ?? false,
         r.StudentId,
-        r.RoleType,
         r.Status,
         r.TicketCode,
         r.RegisteredAt,
@@ -279,5 +324,9 @@ public class RegistrationService : IRegistrationService
         r.CheckIn?.CheckOutTime,
         r.Feedback is not null,
         r.Certificate?.Id,
-        r.Certificate?.VerificationCode);
+        r.Certificate?.VerificationCode,
+        r.UpdatedAt,
+        r.AbsenceAppeal?.Id,
+        r.AbsenceAppeal?.Status,
+        r.AbsenceAppeal?.ReviewNote);
 }

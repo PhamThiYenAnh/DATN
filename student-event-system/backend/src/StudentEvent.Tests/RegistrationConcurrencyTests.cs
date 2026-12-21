@@ -14,11 +14,6 @@ namespace StudentEvent.Tests;
 
 public class RegistrationConcurrencyTests
 {
-    /// <summary>
-    /// Simulates PostgreSQL row-level transaction serialization (SELECT ... FOR UPDATE)
-    /// across concurrent scopes sharing an InMemory database so 10 simultaneous requests
-    /// contend on the exact same Event row.
-    /// </summary>
     private sealed class SerializedUnitOfWork : IUnitOfWork
     {
         private readonly StudentEventDbContext _context;
@@ -71,13 +66,12 @@ public class RegistrationConcurrencyTests
         Guid eventId;
         var studentIds = new List<Guid>();
 
-        // Seed 1 event with MaxCapacity = 1 and 10 distinct students
         await using (var setupContext = new StudentEventDbContext(options))
         {
             var hasher = new BcryptPasswordHasher();
             await DbInitializer.SeedAsync(setupContext, hasher);
 
-            var ev = await setupContext.Events.FirstAsync();
+            var ev = await setupContext.Events.FirstAsync(e => e.RegisteredCount == 0);
             ev.MaxCapacity = 1;
             ev.RegisteredCount = 0;
             eventId = ev.Id;
@@ -87,7 +81,7 @@ public class RegistrationConcurrencyTests
                 var student = new User
                 {
                     StudentCode = $"CONC2026{i:D2}",
-                    Email = $"conc{i:D2}@university.edu.vn",
+                    Email = $"conc{i:D2}@dainam.edu.vn",
                     PasswordHash = hasher.Hash("Student@123"),
                     FullName = $"Sinh viên Đồng thời {i}",
                     Role = UserRole.Student,
@@ -103,17 +97,31 @@ public class RegistrationConcurrencyTests
 
         var rowLock = new SemaphoreSlim(1, 1);
 
-        // Launch 10 concurrent registration requests simultaneously
         var tasks = studentIds.Select(studentId => Task.Run(async () =>
         {
             await using var context = new StudentEventDbContext(options);
+            var eventRepo = new EventRepository(context);
+            var regRepo = new RegistrationRepository(context);
+            var userRepo = new UserRepository(context);
+            var notifRepo = new NotificationRepository(context);
+            var clock = new SystemDateTimeProvider();
+            var emailSvc = new RecordingEmailService();
+            var waitlistService = new WaitlistPromotionService(
+                eventRepo,
+                regRepo,
+                userRepo,
+                notifRepo,
+                emailSvc,
+                clock);
+
             var service = new RegistrationService(
-                new EventRepository(context),
-                new RegistrationRepository(context),
-                new UserRepository(context),
-                new NotificationRepository(context),
+                eventRepo,
+                regRepo,
+                userRepo,
+                notifRepo,
+                waitlistService,
                 new SerializedUnitOfWork(context, rowLock),
-                new SystemDateTimeProvider(),
+                clock,
                 new RegisterEventRequestValidator());
 
             return await service.RegisterAsync(studentId, new RegisterEventRequest(eventId));

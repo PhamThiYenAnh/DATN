@@ -12,10 +12,12 @@ namespace StudentEvent.API.Controllers;
 public class CertificatesController : ControllerBase
 {
     private readonly ICertificateService _certificateService;
+    private readonly IConfiguration _configuration;
 
-    public CertificatesController(ICertificateService certificateService)
+    public CertificatesController(ICertificateService certificateService, IConfiguration configuration)
     {
         _certificateService = certificateService;
+        _configuration = configuration;
     }
 
     [HttpPost("events/{eventId:guid}/feedback")]
@@ -36,6 +38,21 @@ public class CertificatesController : ControllerBase
             ApiResponse<FeedbackResultDto>.Ok(result, "Gửi đánh giá thành công! Chứng nhận điện tử đã được mở khóa."));
     }
 
+    [HttpGet("events/{eventId:guid}/feedbacks")]
+    [Authorize(Roles = "EventManager,Admin")]
+    public async Task<ActionResult<ApiResponse<EventFeedbackAnalyticsDto>>> GetEventFeedbackAnalytics(
+        Guid eventId,
+        CancellationToken cancellationToken)
+    {
+        var result = await _certificateService.GetEventFeedbackAnalyticsAsync(
+            eventId,
+            User.GetRequiredUserId(),
+            User.GetRequiredRole(),
+            cancellationToken);
+
+        return Ok(ApiResponse<EventFeedbackAnalyticsDto>.Ok(result));
+    }
+
     [HttpGet("certificates/my")]
     [Authorize(Roles = "Student")]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<CertificateDto>>>> GetMyCertificates(
@@ -49,7 +66,11 @@ public class CertificatesController : ControllerBase
     [Authorize]
     public async Task<IActionResult> DownloadCertificate(Guid id, CancellationToken cancellationToken)
     {
-        var baseUrl = $"{Request.Scheme}://{Request.Host}";
+        var configuredBaseUrl = _configuration["App:PublicBaseUrl"];
+        var baseUrl = !string.IsNullOrWhiteSpace(configuredBaseUrl)
+            ? configuredBaseUrl.TrimEnd('/')
+            : $"{Request.Scheme}://{Request.Host}";
+
         var (bytes, fileName) = await _certificateService.DownloadCertificatePdfAsync(
             id,
             User.GetRequiredUserId(),

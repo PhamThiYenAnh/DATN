@@ -2,8 +2,165 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  /* Layer 1: Primitive DNU Brand & Warm Neutral Tokens */
+  --dnu-orange-50: #fff5ee;
+  --dnu-orange-100: #fdece0;
+  --dnu-orange-200: #fad4b8;
+  --dnu-orange-300: #ffb07a;
+  --dnu-orange-400: #ff944d;
+  --dnu-orange-500: #f36f21;
+  --dnu-orange-600: #e05a10;
+  --dnu-orange-700: #b84308;
+  --dnu-orange-800: #93360c;
+  --dnu-orange-900: #782e0e;
+
+  --warm-ivory: #faf7f4;
+  --warm-white: #ffffff;
+  --warm-subtle: #f7f4f0;
+  --warm-hover: #f3eee8;
+  --warm-border: #efeae4;
+  --warm-border-strong: #e2dad1;
+  --warm-ink: #181512;
+  --warm-ink-secondary: #5c534d;
+  --warm-ink-muted: #7a7068;
+
+  /* Layer 2: Semantic Tokens (Light Mode) */
+  --color-primary: var(--dnu-orange-500);
+  --color-primary-hover: var(--dnu-orange-600);
+  --color-primary-text: var(--dnu-orange-600);
+
+  --surface-canvas: var(--warm-ivory);
+  --surface-panel: var(--warm-white);
+  --surface-card: var(--warm-white);
+  --surface-card-hover: #fcfaf8;
+  --surface-subtle: var(--warm-subtle);
+  --surface-hover: var(--warm-hover);
+
+  --border-panel: var(--warm-border);
+  --border-card: var(--warm-border);
+  --border-input: var(--warm-border-strong);
+
+  --text-primary: var(--warm-ink);
+  --text-secondary: var(--warm-ink-secondary);
+  --text-muted: var(--warm-ink-muted);
+
+  /* Layer 3: Component Tokens */
+  --hero-bg-from: #fdece0;
+  --hero-bg-to: #fbe2d0;
+  --hero-title: #181512;
+  --hero-desc: #5c534d;
+
+  --nav-active-bg: #fdeee3;
+  --nav-active-fg: #e05a10;
+
+  --shadow-card: 0 1px 3px rgba(24, 20, 17, 0.04);
+}
+
+.dark {
+  /* Layer 2: Semantic Tokens (Warm Obsidian Dark Mode) */
+  --color-primary: #f36f21;
+  --color-primary-hover: #ff853d;
+  --color-primary-text: #ff944d;
+
+  --surface-canvas: #11100e;
+  --surface-panel: #161412;
+  --surface-card: #1b1917;
+  --surface-card-hover: #221f1c;
+  --surface-subtle: #211e1b;
+  --surface-hover: #272320;
+
+  --border-panel: #26221f;
+  --border-card: #2b2623;
+  --border-input: #38322d;
+
+  --text-primary: #faf6f3;
+  --text-secondary: #c7beb6;
+  --text-muted: #9c9289;
+
+  /* Layer 3: Component Tokens (Dark Mode) */
+  --hero-bg-from: #231914;
+  --hero-bg-to: #2b1d15;
+  --hero-title: #faf6f3;
+  --hero-desc: #c7beb6;
+
+  --nav-active-bg: rgba(243, 111, 33, 0.16);
+  --nav-active-fg: #ff944d;
+
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
 @layer base {
   html {
-    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-family: 'Be Vietnam Pro', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    scroll-behavior: smooth;
   }
+
+  body {
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .dark body {
+    color-scheme: dark;
+  }
+
+  select.appearance-none {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    background-image: none;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--dnu-orange-500);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Editorial Hero Surface & Soft Horizontal Image Blend */
+.dnu-hero-surface {
+  background: linear-gradient(125deg, var(--hero-bg-from) 0%, var(--hero-bg-to) 100%);
+}
+
+.dnu-hero-image-fade {
+  background: linear-gradient(
+    90deg,
+    var(--hero-bg-from) 0%,
+    color-mix(in srgb, var(--hero-bg-from) 60%, transparent) 10%,
+    color-mix(in srgb, var(--hero-bg-to) 16%, transparent) 18%,
+    transparent 26%
+  );
+}
+
+/* Keep Leaflet attribution and popups clean and legible in both Light & Dark themes */
+.leaflet-container {
+  font-family: inherit;
+}
+
+.dark .leaflet-tile-pane {
+  filter: brightness(0.86) contrast(1.06) saturate(0.9);
+}
+
+.dark .leaflet-control-attribution {
+  background: rgba(22, 20, 18, 0.9) !important;
+  color: #c7beb6 !important;
+}
+
+.dark .leaflet-control-attribution a {
+  color: #ff944d !important;
 }

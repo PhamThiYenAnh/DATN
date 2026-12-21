@@ -23,6 +23,15 @@ pnpm-debug.log*
 
 # Runtime uploads & logs
 **/wwwroot/uploads/
+**/App_Data/
+
+# Python & Playwright test artifacts
+**/__pycache__/
+*.py[cod]
+**/test-results/
+**/playwright-report/
+**/blob-report/
+*.tsbuildinfo
 
 # Editors & OS
 .vscode/*

@@ -1,3 +1,13 @@
+export interface SemesterItem {
+  id: string;
+  code: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  isCurrent: boolean;
+  isLocked: boolean;
+}
+
 export interface DrlCategoryProgress {
   categoryId: string;
   categoryCode: string;
@@ -9,7 +19,7 @@ export interface DrlCategoryProgress {
 export interface DrlAttendedEvent {
   eventId: string;
   eventTitle: string;
-  organizationName: string;
+  facultyName: string;
   categoryCode: string;
   categoryName: string;
   drlPoints: number;
@@ -25,4 +35,6 @@ export interface DrlSummary {
   totalPoints: number;
   categories: DrlCategoryProgress[];
   attendedEvents: DrlAttendedEvent[];
+  selectedSemester?: SemesterItem | null;
+  semesters?: SemesterItem[] | null;
 }

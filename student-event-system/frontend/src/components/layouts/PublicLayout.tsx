@@ -1,47 +1,67 @@
 import { Link, Outlet } from 'react-router-dom';
-import { CalendarDays, LogIn, ShieldCheck, UserCircle2 } from 'lucide-react';
-import { useAuthStore } from '@/store/authStore';
+import { LogIn, ShieldCheck, UserCircle2 } from 'lucide-react';
+import { DnuBrandMark } from '@/components/ui/DnuBrandMark';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
+import { authApi } from '@/features/auth/api';
+import { getRoleDisplayLabel, getRoleHomePath, useAuthStore } from '@/store/authStore';
 
 export function PublicLayout() {
-  const { user, logout } = useAuthStore();
+  const { user, refreshToken, logout } = useAuthStore();
+
+  async function handleLogout() {
+    try {
+      if (refreshToken) {
+        await authApi.logout(refreshToken);
+      }
+    } catch {
+      // Clear local auth even if token is expired
+    } finally {
+      logout();
+    }
+  }
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur">
+    <div className="flex min-h-screen flex-col bg-[#FAF7F4] text-[#181512] transition-colors dark:bg-[#11100E] dark:text-[#FAF6F3]">
+      <header className="sticky top-0 z-30 border-b border-[#EFEAE4] bg-white/95 backdrop-blur-md dark:border-[#26221F] dark:bg-[#161412]/95">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
-          <Link to="/" className="flex items-center gap-2 text-lg font-bold text-brand-700">
-            <CalendarDays className="h-6 w-6" />
-            <span>UniEvent</span>
+          <Link to="/" className="flex items-center gap-2.5">
+            <DnuBrandMark size="sm" variant="orange" />
+            <div className="leading-tight">
+              <p className="text-sm font-extrabold tracking-tight text-[#181512] dark:text-[#FAF6F3]">
+                DNU <span className="text-[#F36F21]">UniEvent</span>
+              </p>
+              <p className="text-[10px] font-medium text-[#7A7068] dark:text-[#9C9289]">
+                Đại học Đại Nam · Xác thực Chứng nhận
+              </p>
+            </div>
           </Link>
 
-          <nav className="flex items-center gap-3 text-sm font-medium">
-            <Link to="/events" className="text-slate-600 hover:text-brand-600">
-              Sự kiện
-            </Link>
+          <nav className="flex items-center gap-2.5 text-sm font-medium">
+            <ThemeToggle />
 
             {user ? (
               <>
-                {user.role === 'Student' ? (
-                  <Link
-                    to="/student/registrations"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-brand-50 px-3 py-1.5 text-brand-700"
-                  >
-                    <UserCircle2 className="h-4 w-4" />
-                    <span className="hidden sm:inline">{user.fullName}</span>
-                  </Link>
-                ) : (
-                  <Link
-                    to="/admin"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-white"
-                  >
-                    <ShieldCheck className="h-4 w-4" />
-                    <span className="hidden sm:inline">Quản trị</span>
-                  </Link>
-                )}
+                <Link
+                  to={getRoleHomePath(user.role)}
+                  className={
+                    user.role === 'Student'
+                      ? 'inline-flex items-center gap-1.5 rounded-full bg-[#FDEEE3] px-3 py-1.5 text-xs font-semibold text-[#E05A10] dark:bg-[#F36F21]/18 dark:text-[#FF944D]'
+                      : 'inline-flex items-center gap-1.5 rounded-full bg-[#181512] px-3 py-1.5 text-xs font-semibold text-white dark:bg-[#F36F21]'
+                  }
+                >
+                  {user.role === 'Student' ? (
+                    <UserCircle2 className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {user.role === 'Student' ? user.fullName : getRoleDisplayLabel(user.role)}
+                  </span>
+                </Link>
                 <button
                   type="button"
-                  onClick={logout}
-                  className="text-xs text-slate-500 hover:text-rose-600"
+                  onClick={() => void handleLogout()}
+                  className="text-xs font-medium text-[#7A7068] hover:text-rose-600 dark:text-[#9C9289] dark:hover:text-rose-400"
                 >
                   Đăng xuất
                 </button>
@@ -49,9 +69,9 @@ export function PublicLayout() {
             ) : (
               <Link
                 to="/login"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-2 text-white hover:bg-brand-700"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#F36F21] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#E05A10]"
               >
-                <LogIn className="h-4 w-4" />
+                <LogIn className="h-4 w-4" aria-hidden="true" />
                 <span>Đăng nhập</span>
               </Link>
             )}
@@ -63,8 +83,8 @@ export function PublicLayout() {
         <Outlet />
       </main>
 
-      <footer className="border-t border-slate-200 bg-white py-5 text-center text-xs text-slate-500">
-        Hệ thống Đăng ký & Quản lý Sự kiện Sinh viên (UniEvent) · ASP.NET Core 8 + PostgreSQL 16 + ReactJS
+      <footer className="border-t border-[#EFEAE4] bg-white py-5 text-center text-xs text-[#8A8078] dark:border-[#26221F] dark:bg-[#161412] dark:text-[#8E847C]">
+        © 2026 DNU UniEvent · Trường Đại học Đại Nam
       </footer>
     </div>
   );

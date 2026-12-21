@@ -1,6 +1,6 @@
 import axiosClient, { ApiResponse } from '@/api/axiosClient';
 import { ENDPOINTS } from '@/api/endpoints';
-import { AdminDashboardData, OrganizerDashboardData } from './types';
+import { AdminDashboardData, ManagerDashboardData } from './types';
 
 export const adminDashboardApi = {
   async getAdminStats(): Promise<AdminDashboardData> {
@@ -10,9 +10,9 @@ export const adminDashboardApi = {
     return data.data;
   },
 
-  async getOrganizerStats(): Promise<OrganizerDashboardData> {
-    const { data } = await axiosClient.get<ApiResponse<OrganizerDashboardData>>(
-      ENDPOINTS.DASHBOARD.ORGANIZER
+  async getManagerStats(): Promise<ManagerDashboardData> {
+    const { data } = await axiosClient.get<ApiResponse<ManagerDashboardData>>(
+      ENDPOINTS.DASHBOARD.MANAGER
     );
     return data.data;
   },

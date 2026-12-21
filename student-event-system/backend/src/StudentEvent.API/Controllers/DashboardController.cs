@@ -29,16 +29,16 @@ public class DashboardController : ControllerBase
         return Ok(ApiResponse<AdminDashboardDto>.Ok(result));
     }
 
-    [HttpGet("organizer")]
-    [Authorize(Roles = "Organizer,Admin")]
-    public async Task<ActionResult<ApiResponse<OrganizerDashboardDto>>> GetOrganizerDashboard(
+    [HttpGet("manager")]
+    [Authorize(Roles = "EventManager,Admin")]
+    public async Task<ActionResult<ApiResponse<ManagerDashboardDto>>> GetManagerDashboard(
         CancellationToken cancellationToken)
     {
         var isAdmin = User.GetRequiredRole() == UserRole.Admin;
-        var result = await _dashboardService.GetOrganizerDashboardAsync(
+        var result = await _dashboardService.GetManagerDashboardAsync(
             User.GetRequiredUserId(),
             isAdmin,
             cancellationToken);
-        return Ok(ApiResponse<OrganizerDashboardDto>.Ok(result));
+        return Ok(ApiResponse<ManagerDashboardDto>.Ok(result));
     }
 }

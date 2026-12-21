@@ -8,6 +8,47 @@ public enum DynamicQrCheckType
     CheckOut = 2
 }
 
+public enum TicketVerificationVerdict
+{
+    EligibleForCheckIn = 1,
+    EligibleForCheckOut = 2,
+    AlreadyCheckedIn = 3,
+    AlreadyCompleted = 4,
+    InWaitlist = 5,
+    CancelledOrInvalid = 6
+}
+
+public record TicketInspectionDto(
+    Guid StudentId,
+    string? StudentCode,
+    string FullName,
+    string Email,
+    string? PhoneNumber,
+    string? AvatarUrl,
+    string? FacultyName,
+    int ReputationScore,
+    bool StudentIsActive,
+    Guid RegistrationId,
+    string? TicketCode,
+    Guid EventId,
+    string EventTitle,
+    Guid RequestedEventId,
+    bool IsAssignedEventMatch,
+    RegistrationStatus RegistrationStatus,
+    bool RequireCheckOut,
+    DateTimeOffset? CheckInTime,
+    DateTimeOffset? CheckOutTime,
+    string? VerifiedByName,
+    TicketVerificationVerdict Verdict,
+    string VerdictMessage,
+    bool CanConfirmCheckIn,
+    bool CanConfirmCheckOut);
+
+public record ConfirmScanRequest(
+    Guid EventId,
+    string TicketCodeOrStudentCode,
+    DynamicQrCheckType CheckType = DynamicQrCheckType.CheckIn);
+
 public record DynamicQrResponseDto(
     Guid EventId,
     string EventTitle,
@@ -23,7 +64,9 @@ public record DynamicQrResponseDto(
 public record ScanDynamicQrRequest(
     string QrToken,
     double? Latitude,
-    double? Longitude);
+    double? Longitude,
+    string? DeviceFingerprintHash = null,
+    double? GpsAccuracyMeters = null);
 
 public record ScanTicketRequest(
     Guid? EventId,
@@ -42,7 +85,8 @@ public record CheckInActionResultDto(
     CheckInMethod Method,
     DateTimeOffset CheckInTime,
     DateTimeOffset? CheckOutTime,
-    double? DistanceMeters);
+    double? DistanceMeters,
+    string? VerifiedByName = null);
 
 public record AttendanceItemDto(
     Guid RegistrationId,
@@ -55,7 +99,8 @@ public record AttendanceItemDto(
     string AttendanceStage,
     DateTimeOffset? CheckInTime,
     DateTimeOffset? CheckOutTime,
-    CheckInMethod? CheckInMethod);
+    CheckInMethod? CheckInMethod,
+    string? VerifiedByName = null);
 
 public record EventAttendanceSummaryDto(
     Guid EventId,
@@ -66,3 +111,19 @@ public record EventAttendanceSummaryDto(
     int CheckedInOnlyCount,
     int CompletedCount,
     IReadOnlyList<AttendanceItemDto> Items);
+
+public record SuspiciousCheckInLogDto(
+    Guid Id,
+    Guid EventId,
+    Guid StudentId,
+    string? StudentCode,
+    string StudentName,
+    string? FacultyName,
+    SuspiciousCheckInAttemptType AttemptType,
+    string? DeviceFingerprintHash,
+    double? Latitude,
+    double? Longitude,
+    double? DistanceMeters,
+    double? AccuracyMeters,
+    string DetailMessage,
+    DateTimeOffset CreatedAt);

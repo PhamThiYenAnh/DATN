@@ -72,7 +72,7 @@ export function QrCameraScanner({ onScan, cooldownMs = 2500 }: QrCameraScannerPr
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+        <span className="text-xs font-semibold uppercase tracking-wide text-[#7A7068] dark:text-[#9C9289]">
           Quét mã QR bằng Camera
         </span>
         {active ? (
@@ -90,7 +90,7 @@ export function QrCameraScanner({ onScan, cooldownMs = 2500 }: QrCameraScannerPr
 
       <div
         id={regionId}
-        className="min-h-[48px] w-full overflow-hidden rounded-2xl border border-dashed border-slate-300 bg-slate-950/5"
+        className="min-h-[48px] w-full overflow-hidden rounded-2xl border border-dashed border-[#E2DAD1] bg-[#181512]/5 dark:bg-[#211E1B] dark:border-[#38322D]"
       />
 
       {cameraError && (

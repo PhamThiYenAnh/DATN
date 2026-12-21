@@ -1,3 +1,5 @@
+using StudentEvent.Application.DTOs.Catalog;
+
 namespace StudentEvent.Application.DTOs.Drl;
 
 public record DrlCategoryProgressDto(
@@ -10,7 +12,7 @@ public record DrlCategoryProgressDto(
 public record DrlAttendedEventDto(
     Guid EventId,
     string EventTitle,
-    string OrganizationName,
+    string FacultyName,
     string CategoryCode,
     string CategoryName,
     int DrlPoints,
@@ -24,7 +26,9 @@ public record DrlAttendedEventDto(
 public record DrlSummaryDto(
     int TotalPoints,
     IReadOnlyList<DrlCategoryProgressDto> Categories,
-    IReadOnlyList<DrlAttendedEventDto> AttendedEvents);
+    IReadOnlyList<DrlAttendedEventDto> AttendedEvents,
+    SemesterDto? SelectedSemester = null,
+    IReadOnlyList<SemesterDto>? Semesters = null);
 
 public record DrlExportRowDto(
     string StudentCode,
@@ -35,3 +39,10 @@ public record DrlExportRowDto(
     int DrlPoints,
     DateTimeOffset? CheckInTime,
     DateTimeOffset? CheckOutTime);
+
+public record DrlStudentSummaryExportRowDto(
+    string StudentCode,
+    string FullName,
+    string FacultyName,
+    IReadOnlyDictionary<Guid, int> CategoryPoints,
+    int TotalPoints);

@@ -3,9 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>UniEvent — Hệ thống Đăng ký & Quản lý Sự kiện Sinh viên</title>
+    <title>DNU UniEvent — Cổng Sự kiện &amp; Điểm rèn luyện Đại học Đại Nam</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('unievent-theme');
+          if (t === 'dark') {
+            document.documentElement.classList.add('dark');
+            document.documentElement.style.colorScheme = 'dark';
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-slate-50 text-slate-900 antialiased">
+  <body class="bg-[#FAF7F4] text-[#181512] antialiased transition-colors duration-200 dark:bg-[#11100E] dark:text-[#FAF6F3]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

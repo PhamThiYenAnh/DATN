@@ -9,8 +9,5 @@ public class RegisterEventRequestValidator : AbstractValidator<RegisterEventRequ
     {
         RuleFor(x => x.EventId)
             .NotEmpty().WithMessage("EventId không được để trống.");
-
-        RuleFor(x => x.RoleType)
-            .IsInEnum().WithMessage("Vai trò tham gia không hợp lệ.");
     }
 }

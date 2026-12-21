@@ -1,10 +1,6 @@
 import axiosClient, { ApiResponse } from '@/api/axiosClient';
 import { ENDPOINTS } from '@/api/endpoints';
-import {
-  EventRegistrationsSummary,
-  RegistrationItem,
-  RegistrationRoleType,
-} from './types';
+import { EventRegistrationsSummary, RegistrationItem } from './types';
 
 export const registrationsApi = {
   async getMyRegistrations(): Promise<RegistrationItem[]> {
@@ -14,13 +10,10 @@ export const registrationsApi = {
     return data.data;
   },
 
-  async register(
-    eventId: string,
-    roleType: RegistrationRoleType = 'Participant'
-  ): Promise<RegistrationItem> {
+  async register(eventId: string): Promise<RegistrationItem> {
     const { data } = await axiosClient.post<ApiResponse<RegistrationItem>>(
       ENDPOINTS.EVENTS.REGISTER(eventId),
-      { roleType }
+      {}
     );
     return data.data;
   },

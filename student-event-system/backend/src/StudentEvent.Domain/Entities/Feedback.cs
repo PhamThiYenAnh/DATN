@@ -7,6 +7,7 @@ public class Feedback : BaseEntity
 
     public int Rating { get; set; }
     public string? Comment { get; set; }
+    public bool IsAnonymous { get; set; }
 
     /// <summary>
     /// JSON payload stored in PostgreSQL as jsonb for flexible survey responses.

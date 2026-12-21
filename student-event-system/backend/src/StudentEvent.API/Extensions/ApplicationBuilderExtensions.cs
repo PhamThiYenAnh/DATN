@@ -85,6 +85,14 @@ public static class ApplicationBuilderExtensions
         throw new UnauthorizedException("Quyền người dùng không hợp lệ.", "INVALID_ROLE");
     }
 
+    public static Domain.Enums.UserRole? TryGetRole(this ClaimsPrincipal user)
+    {
+        var rawRole = user.FindFirstValue(ClaimTypes.Role);
+        return Enum.TryParse<Domain.Enums.UserRole>(rawRole, ignoreCase: true, out var role)
+            ? role
+            : null;
+    }
+
     private sealed class DevelopmentDashboardAuthFilter : IDashboardAuthorizationFilter
     {
         public bool Authorize(DashboardContext context) => true;

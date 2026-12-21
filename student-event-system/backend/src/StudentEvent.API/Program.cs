@@ -1,4 +1,5 @@
 using StudentEvent.API.Extensions;
+using StudentEvent.API.Hubs;
 using StudentEvent.API.Middlewares;
 using StudentEvent.Application;
 using StudentEvent.Infrastructure;
@@ -11,6 +12,7 @@ builder.Services.AddApiServices(builder.Configuration);
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();
 app.UseMiddleware<GlobalExceptionMiddleware>();
 
 if (app.Environment.IsDevelopment())
@@ -32,6 +34,7 @@ app.UseAuthorization();
 app.ConfigureHangfirePipeline();
 
 app.MapHealthChecks("/health");
+app.MapHub<EventRealtimeHub>("/hubs/realtime");
 app.MapControllers();
 
 app.Run();

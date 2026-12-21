@@ -45,6 +45,15 @@ public interface IEmailService
 public interface IExcelExportService
 {
     byte[] ExportDrlReport(string sheetName, IReadOnlyList<DTOs.Drl.DrlExportRowDto> rows);
+
+    byte[] ExportUniversityDrlReport(
+        IReadOnlyList<DTOs.Catalog.DrlCategoryDto> categories,
+        IReadOnlyList<DTOs.Drl.DrlStudentSummaryExportRowDto> summaryRows,
+        IReadOnlyList<DTOs.Drl.DrlExportRowDto> detailRows);
+
+    byte[] GenerateStudentImportTemplate();
+
+    IReadOnlyList<DTOs.Admin.StudentImportRowDto> ParseStudentImportExcel(Stream excelStream);
 }
 
 public interface ICertificatePdfService

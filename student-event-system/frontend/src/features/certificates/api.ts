@@ -2,6 +2,7 @@ import axiosClient, { ApiResponse } from '@/api/axiosClient';
 import { ENDPOINTS } from '@/api/endpoints';
 import {
   CertificateItem,
+  EventFeedbackAnalytics,
   FeedbackResult,
   PublicCertificateVerification,
   SubmitFeedbackPayload,
@@ -19,6 +20,13 @@ export const certificatesApi = {
     return data.data;
   },
 
+  async getEventFeedbackAnalytics(eventId: string): Promise<EventFeedbackAnalytics> {
+    const { data } = await axiosClient.get<ApiResponse<EventFeedbackAnalytics>>(
+      ENDPOINTS.EVENTS.FEEDBACKS(eventId)
+    );
+    return data.data;
+  },
+
   async getMyCertificates(): Promise<CertificateItem[]> {
     const { data } = await axiosClient.get<ApiResponse<CertificateItem[]>>(
       ENDPOINTS.CERTIFICATES.MY
@@ -26,11 +34,16 @@ export const certificatesApi = {
     return data.data;
   },
 
-  async downloadPdf(certificateId: string, fileName: string): Promise<void> {
+  async fetchPdfBlob(certificateId: string): Promise<Blob> {
     const res = await axiosClient.get<Blob>(ENDPOINTS.CERTIFICATES.DOWNLOAD(certificateId), {
       responseType: 'blob',
     });
-    const url = URL.createObjectURL(res.data);
+    return new Blob([res.data], { type: 'application/pdf' });
+  },
+
+  async downloadPdf(certificateId: string, fileName: string): Promise<void> {
+    const blob = await this.fetchPdfBlob(certificateId);
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
     link.download = fileName;

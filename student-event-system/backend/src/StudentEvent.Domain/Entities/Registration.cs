@@ -10,7 +10,6 @@ public class Registration : BaseEntity
     public Guid StudentId { get; set; }
     public User Student { get; set; } = null!;
 
-    public RegistrationRoleType RoleType { get; set; } = RegistrationRoleType.Participant;
     public RegistrationStatus Status { get; set; } = RegistrationStatus.Confirmed;
     public string? TicketCode { get; set; }
     public DateTimeOffset RegisteredAt { get; set; } = DateTimeOffset.UtcNow;
@@ -19,4 +18,5 @@ public class Registration : BaseEntity
     public CheckIn? CheckIn { get; set; }
     public Feedback? Feedback { get; set; }
     public Certificate? Certificate { get; set; }
+    public AbsenceAppeal? AbsenceAppeal { get; set; }
 }

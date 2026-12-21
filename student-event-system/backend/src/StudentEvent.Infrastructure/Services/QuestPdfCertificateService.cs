@@ -9,6 +9,10 @@ namespace StudentEvent.Infrastructure.Services;
 
 public class QuestPdfCertificateService : ICertificatePdfService
 {
+    private const string DnuOrangeHex = "#F36F21";
+    private const string DnuOrangeSoftHex = "#FDECE0";
+    private const string WarmInkHex = "#181512";
+
     private readonly IFileStorageService _fileStorageService;
 
     static QuestPdfCertificateService()
@@ -37,27 +41,32 @@ public class QuestPdfCertificateService : ICertificatePdfService
                 page.Size(PageSizes.A4.Landscape());
                 page.Margin(36);
                 page.PageColor(Colors.White);
-                page.DefaultTextStyle(x => x.FontSize(12).FontColor(Colors.Grey.Darken4));
+                page.DefaultTextStyle(x => x.FontSize(12).FontColor(WarmInkHex));
 
                 page.Content()
                     .Border(4)
-                    .BorderColor(Colors.Indigo.Darken3)
+                    .BorderColor(DnuOrangeHex)
                     .Padding(28)
                     .Column(col =>
                     {
-                        col.Spacing(14);
+                        col.Spacing(12);
+
+                        col.Item().AlignCenter().Text("TRƯỜNG ĐẠI HỌC ĐẠI NAM — PHÒNG CÔNG TÁC SINH VIÊN")
+                            .FontSize(11)
+                            .SemiBold()
+                            .FontColor(Colors.Grey.Darken2);
 
                         col.Item().AlignCenter().Text("CHỨNG NHẬN THAM GIA SỰ KIỆN SINH VIÊN")
                             .FontSize(24)
                             .Bold()
-                            .FontColor(Colors.Indigo.Darken3);
+                            .FontColor(DnuOrangeHex);
 
                         col.Item().AlignCenter().Text("CERTIFICATE OF PARTICIPATION")
-                            .FontSize(13)
+                            .FontSize(12)
                             .SemiBold()
                             .FontColor(Colors.Grey.Darken1);
 
-                        col.Item().PaddingVertical(6).LineHorizontal(1.5f).LineColor(Colors.Indigo.Lighten2);
+                        col.Item().PaddingVertical(6).LineHorizontal(1.5f).LineColor(DnuOrangeSoftHex);
 
                         col.Item().AlignCenter().Text("Trân trọng chứng nhận sinh viên:")
                             .FontSize(13);
@@ -65,9 +74,9 @@ public class QuestPdfCertificateService : ICertificatePdfService
                         col.Item().AlignCenter().Text(model.StudentName.ToUpperInvariant())
                             .FontSize(26)
                             .Bold()
-                            .FontColor(Colors.Black);
+                            .FontColor(WarmInkHex);
 
-                        col.Item().AlignCenter().Text($"MSSV: {model.StudentCode}   |   {model.FacultyName}")
+                        col.Item().AlignCenter().Text($"MSSV: {model.StudentCode}   |   {model.StudentFacultyName}")
                             .FontSize(13)
                             .SemiBold()
                             .FontColor(Colors.Grey.Darken2);
@@ -78,17 +87,17 @@ public class QuestPdfCertificateService : ICertificatePdfService
                         col.Item().AlignCenter().Text($"\"{model.EventTitle}\"")
                             .FontSize(18)
                             .Bold()
-                            .FontColor(Colors.Indigo.Darken2);
+                            .FontColor(DnuOrangeHex);
 
-                        col.Item().AlignCenter().Text($"Đơn vị tổ chức: {model.OrganizationName}  •  Ngày tổ chức: {eventDateStr}")
+                        col.Item().AlignCenter().Text($"Đơn vị tổ chức: {model.OrganizingFacultyName}  •  Ngày tổ chức: {eventDateStr}")
                             .FontSize(12)
                             .FontColor(Colors.Grey.Darken2);
 
-                        col.Item().PaddingTop(18).Row(row =>
+                        col.Item().PaddingTop(16).Row(row =>
                         {
                             row.RelativeItem().Column(left =>
                             {
-                                left.Item().Text("XÁC THỰC CHỨNG NHẬN").FontSize(10).Bold().FontColor(Colors.Indigo.Darken2);
+                                left.Item().Text("XÁC THỰC CHỨNG NHẬN").FontSize(10).Bold().FontColor(DnuOrangeHex);
                                 left.Item().PaddingTop(4).Width(92).Image(qrBytes);
                                 left.Item().PaddingTop(4).Text($"Mã xác thực: {model.VerificationCode}").FontSize(9).FontColor(Colors.Grey.Darken2);
                                 left.Item().Text($"Cấp lúc: {issuedDateStr} (GMT+7)").FontSize(8).FontColor(Colors.Grey.Darken1);
@@ -96,12 +105,12 @@ public class QuestPdfCertificateService : ICertificatePdfService
 
                             row.RelativeItem().AlignRight().AlignBottom().Column(right =>
                             {
-                                right.Item().AlignCenter().Text("ĐẠI DIỆN BAN TỔ CHỨC").FontSize(11).Bold();
-                                right.Item().PaddingVertical(14).AlignCenter().Text("✓ Đã ký số bởi Hệ thống UniEvent")
+                                right.Item().AlignCenter().Text("ĐẠI DIỆN NHÀ TRƯỜNG").FontSize(11).Bold();
+                                right.Item().PaddingVertical(14).AlignCenter().Text("✓ Đã ký số bởi DNU UniEvent")
                                     .FontSize(11)
                                     .Italic()
                                     .FontColor(Colors.Green.Darken2);
-                                right.Item().AlignCenter().Text(model.OrganizationName).FontSize(12).SemiBold();
+                                right.Item().AlignCenter().Text(model.OrganizingFacultyName).FontSize(12).SemiBold();
                             });
                         });
                     });

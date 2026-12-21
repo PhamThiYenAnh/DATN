@@ -31,7 +31,13 @@ public static class DependencyInjection
 
         // Repositories & UnitOfWork
         services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
+        services.AddScoped<ISemesterRepository, SemesterRepository>();
+        services.AddScoped<IFacultyRepository, FacultyRepository>();
+        services.AddScoped<IFacultyFollowerRepository, FacultyFollowerRepository>();
+        services.AddScoped<IDrlCategoryRepository, DrlCategoryRepository>();
         services.AddScoped<IEventRepository, EventRepository>();
+        services.AddScoped<IEventApprovalLogRepository, EventApprovalLogRepository>();
+        services.AddScoped<IEventScannerAssignmentRepository, EventScannerAssignmentRepository>();
         services.AddScoped<IRegistrationRepository, RegistrationRepository>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
@@ -40,6 +46,9 @@ public static class DependencyInjection
         services.AddScoped<IDrlQueryRepository, DrlQueryRepository>();
         services.AddScoped<ICertificateRepository, CertificateRepository>();
         services.AddScoped<IFeedbackRepository, FeedbackRepository>();
+        services.AddScoped<IReputationLogRepository, ReputationLogRepository>();
+        services.AddScoped<IAbsenceAppealRepository, AbsenceAppealRepository>();
+        services.AddScoped<ISuspiciousCheckInLogRepository, SuspiciousCheckInLogRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         // Core Infrastructure Services

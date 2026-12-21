@@ -24,12 +24,10 @@ public class RegistrationsController : ControllerBase
     [Authorize(Roles = "Student")]
     public async Task<ActionResult<ApiResponse<RegistrationDto>>> Register(
         Guid eventId,
-        [FromBody] RegisterEventBody? body,
         CancellationToken cancellationToken)
     {
         var studentId = User.GetRequiredUserId();
-        var request = new RegisterEventRequest(eventId, body?.RoleType ?? RegistrationRoleType.Participant);
-        var result = await _registrationService.RegisterAsync(studentId, request, cancellationToken);
+        var result = await _registrationService.RegisterAsync(studentId, new RegisterEventRequest(eventId), cancellationToken);
 
         var msg = result.Status == RegistrationStatus.Confirmed
             ? "Đăng ký sự kiện thành công! Vé điện tử đã được cấp."
@@ -60,13 +58,18 @@ public class RegistrationsController : ControllerBase
     }
 
     [HttpGet("events/{eventId:guid}/registrations")]
-    [Authorize(Roles = "Organizer,Admin")]
+    [Authorize(Roles = "EventManager,Admin")]
     public async Task<ActionResult<ApiResponse<EventRegistrationsSummaryDto>>> GetEventRegistrations(
         Guid eventId,
         [FromQuery] string? studentCode,
         CancellationToken cancellationToken)
     {
-        var result = await _registrationService.GetEventRegistrationsAsync(eventId, studentCode, cancellationToken);
+        var result = await _registrationService.GetEventRegistrationsAsync(
+            eventId,
+            User.GetRequiredUserId(),
+            User.GetRequiredRole(),
+            studentCode,
+            cancellationToken);
         return Ok(ApiResponse<EventRegistrationsSummaryDto>.Ok(result));
     }
 }

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using StudentEvent.Application.Common;
 using StudentEvent.Application.DTOs.Dashboard;
 using StudentEvent.Application.Services;
 using StudentEvent.Domain.Enums;
@@ -9,170 +10,239 @@ namespace StudentEvent.Infrastructure.Services;
 public class DashboardService : IDashboardService
 {
     private readonly StudentEventDbContext _dbContext;
+    private readonly IDateTimeProvider _clock;
 
-    public DashboardService(StudentEventDbContext dbContext)
+    public DashboardService(StudentEventDbContext dbContext, IDateTimeProvider? clock = null)
     {
         _dbContext = dbContext;
+        _clock = clock ?? new SystemDateTimeProvider();
     }
 
     public async Task<AdminDashboardDto> GetAdminDashboardAsync(CancellationToken cancellationToken = default)
     {
-        var events = await _dbContext.Events
+        var statusCountsRaw = await _dbContext.Events
             .AsNoTracking()
-            .Include(e => e.Organization)
+            .GroupBy(e => e.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
             .ToListAsync(cancellationToken);
 
-        var registrations = await _dbContext.Registrations
-            .AsNoTracking()
-            .Include(r => r.Student)
-                .ThenInclude(s => s.Faculty)
-            .ToListAsync(cancellationToken);
-
+        var statusLookup = statusCountsRaw.ToDictionary(x => x.Status, x => x.Count);
         var eventsByStatus = Enum.GetValues<EventStatus>()
-            .Select(status => new StatusCountDto(status, events.Count(e => e.Status == status)))
+            .Select(status => new StatusCountDto(status, statusLookup.GetValueOrDefault(status, 0)))
             .ToList();
 
-        var totalConfirmed = registrations.Count(r => r.Status == RegistrationStatus.Confirmed);
-        var totalAttended = registrations.Count(r => r.Status == RegistrationStatus.Attended);
-        var totalNoShow = registrations.Count(r => r.Status == RegistrationStatus.NoShow);
+        var totalEvents = statusCountsRaw.Sum(x => x.Count);
+        var pendingApprovalCount = statusLookup.GetValueOrDefault(EventStatus.Pending, 0);
+
+        var regStatusCountsRaw = await _dbContext.Registrations
+            .AsNoTracking()
+            .GroupBy(r => r.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+
+        var regLookup = regStatusCountsRaw.ToDictionary(x => x.Status, x => x.Count);
+        var totalConfirmed = regLookup.GetValueOrDefault(RegistrationStatus.Confirmed, 0);
+        var totalAttended = regLookup.GetValueOrDefault(RegistrationStatus.Attended, 0);
+        var totalNoShow = regLookup.GetValueOrDefault(RegistrationStatus.NoShow, 0);
+        var totalRegistrations = regStatusCountsRaw
+            .Where(x => x.Status != RegistrationStatus.Cancelled)
+            .Sum(x => x.Count);
+
         var attendanceDenominator = totalConfirmed + totalAttended + totalNoShow;
         var attendanceRate = attendanceDenominator > 0
             ? Math.Round((double)totalAttended / attendanceDenominator * 100.0, 1)
             : 0.0;
 
-        // Last 6 months trend (including current month)
-        var now = DateTimeOffset.UtcNow;
+        var now = _clock.UtcNow;
+        var currentMonthStart = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero);
+        var firstMonthStart = currentMonthStart.AddMonths(-5);
+        var afterLastMonth = currentMonthStart.AddMonths(1);
         var monthStarts = Enumerable.Range(0, 6)
-            .Select(i => new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero).AddMonths(-5 + i))
+            .Select(i => firstMonthStart.AddMonths(i))
             .ToList();
 
-        var regByEventId = registrations.GroupBy(r => r.EventId).ToDictionary(g => g.Key, g => g.ToList());
+        var monthlyEventCounts = await _dbContext.Events
+            .AsNoTracking()
+            .Where(e => e.StartTime >= firstMonthStart && e.StartTime < afterLastMonth)
+            .GroupBy(e => new { e.StartTime.UtcDateTime.Year, e.StartTime.UtcDateTime.Month })
+            .Select(g => new { g.Key.Year, g.Key.Month, EventCount = g.Count() })
+            .ToListAsync(cancellationToken);
+
+        var monthlyRegCounts = await _dbContext.Registrations
+            .AsNoTracking()
+            .Where(r =>
+                r.Event.StartTime >= firstMonthStart &&
+                r.Event.StartTime < afterLastMonth &&
+                r.Status != RegistrationStatus.Cancelled)
+            .GroupBy(r => new { r.Event.StartTime.UtcDateTime.Year, r.Event.StartTime.UtcDateTime.Month })
+            .Select(g => new
+            {
+                g.Key.Year,
+                g.Key.Month,
+                RegistrationCount = g.Count(),
+                AttendedCount = g.Count(r => r.Status == RegistrationStatus.Attended)
+            })
+            .ToListAsync(cancellationToken);
+
+        var eventByMonth = monthlyEventCounts.ToDictionary(x => (x.Year, x.Month), x => x.EventCount);
+        var regByMonth = monthlyRegCounts.ToDictionary(x => (x.Year, x.Month), x => (x.RegistrationCount, x.AttendedCount));
+
         var monthlyStats = monthStarts.Select(m =>
         {
-            var next = m.AddMonths(1);
-            var monthEvents = events.Where(e => e.StartTime >= m && e.StartTime < next).ToList();
-            var monthRegs = monthEvents.SelectMany(e => regByEventId.GetValueOrDefault(e.Id) ?? new()).ToList();
-            return new MonthlyEventStatDto(
-                m.ToString("MM/yyyy"),
-                monthEvents.Count,
-                monthRegs.Count(r => r.Status != RegistrationStatus.Cancelled),
-                monthRegs.Count(r => r.Status == RegistrationStatus.Attended));
+            var key = (m.Year, m.Month);
+            var evCount = eventByMonth.GetValueOrDefault(key, 0);
+            var (regCount, attendedCount) = regByMonth.GetValueOrDefault(key, (0, 0));
+            return new MonthlyEventStatDto(m.ToString("MM/yyyy"), evCount, regCount, attendedCount);
         }).ToList();
 
-        // Top 5 active clubs / organizations
-        var topOrganizations = events
-            .GroupBy(e => new { e.OrganizationId, Name = e.Organization?.Name ?? "N/A" })
-            .Select(g => new TopOrganizationDto(
-                g.Key.OrganizationId,
-                g.Key.Name,
-                g.Count(),
-                g.Sum(e => (regByEventId.GetValueOrDefault(e.Id)?.Count(r => r.Status != RegistrationStatus.Cancelled)) ?? 0)))
+        var topFacultiesRaw = await _dbContext.Faculties
+            .AsNoTracking()
+            .Where(f => f.Events.Any())
+            .Select(f => new
+            {
+                f.Id,
+                f.Name,
+                EventCount = f.Events.Count(),
+                TotalRegistrations = f.Events
+                    .SelectMany(e => e.Registrations)
+                    .Count(r => r.Status != RegistrationStatus.Cancelled)
+            })
             .OrderByDescending(x => x.EventCount)
             .ThenByDescending(x => x.TotalRegistrations)
             .Take(5)
+            .ToListAsync(cancellationToken);
+
+        var topFaculties = topFacultiesRaw
+            .Select(x => new TopFacultyDto(x.Id, x.Name, x.EventCount, x.TotalRegistrations))
             .ToList();
 
-        // Students with NoShow warnings or low reputation
-        var noShowCountsByStudent = registrations
-            .Where(r => r.Status == RegistrationStatus.NoShow)
-            .GroupBy(r => r.StudentId)
-            .ToDictionary(g => g.Key, g => g.Count());
-
-        var flaggedStudents = await _dbContext.Users
+        var noShowWarnings = await _dbContext.Users
             .AsNoTracking()
-            .Include(u => u.Faculty)
             .Where(u => u.Role == UserRole.Student && (u.ReputationScore < 100 || u.LockedUntil != null))
             .OrderBy(u => u.ReputationScore)
             .Take(10)
+            .Select(u => new NoShowWarningDto(
+                u.Id,
+                u.StudentCode,
+                u.FullName,
+                u.Faculty != null ? u.Faculty.Name : null,
+                u.Registrations.Count(r => r.Status == RegistrationStatus.NoShow),
+                u.ReputationScore,
+                u.LockedUntil))
             .ToListAsync(cancellationToken);
 
-        var noShowWarnings = flaggedStudents
-            .Select(s => new NoShowWarningDto(
-                s.Id,
-                s.StudentCode,
-                s.FullName,
-                s.Faculty?.Name,
-                noShowCountsByStudent.GetValueOrDefault(s.Id, 0),
-                s.ReputationScore,
-                s.LockedUntil))
-            .ToList();
-
         return new AdminDashboardDto(
-            TotalEvents: events.Count,
-            PendingApprovalCount: events.Count(e => e.Status == EventStatus.Pending),
-            TotalRegistrations: registrations.Count(r => r.Status != RegistrationStatus.Cancelled),
+            TotalEvents: totalEvents,
+            PendingApprovalCount: pendingApprovalCount,
+            TotalRegistrations: totalRegistrations,
             TotalConfirmed: totalConfirmed,
             TotalAttended: totalAttended,
             TotalNoShow: totalNoShow,
             ActualAttendanceRate: attendanceRate,
             EventsByStatus: eventsByStatus,
             MonthlyStats: monthlyStats,
-            TopOrganizations: topOrganizations,
+            TopFaculties: topFaculties,
             NoShowWarnings: noShowWarnings);
     }
 
-    public async Task<OrganizerDashboardDto> GetOrganizerDashboardAsync(
+    public async Task<ManagerDashboardDto> GetManagerDashboardAsync(
         Guid actorUserId,
         bool isAdmin,
         CancellationToken cancellationToken = default)
     {
-        var actor = await _dbContext.Users
+        var actorInfo = await _dbContext.Users
             .AsNoTracking()
-            .Include(u => u.Organization)
-            .FirstOrDefaultAsync(u => u.Id == actorUserId, cancellationToken);
+            .Where(u => u.Id == actorUserId)
+            .Select(u => new
+            {
+                u.FullName,
+                FacultyName = u.Faculty != null ? u.Faculty.Name : null
+            })
+            .FirstOrDefaultAsync(cancellationToken);
 
-        var query = _dbContext.Events
+        var eventsQuery = _dbContext.Events
             .AsNoTracking()
-            .Include(e => e.Registrations)
-                .ThenInclude(r => r.Feedback)
             .AsQueryable();
 
         if (!isAdmin)
         {
-            var orgId = actor?.OrganizationId;
-            query = query.Where(e =>
-                e.CreatedByUserId == actorUserId ||
-                (orgId.HasValue && e.OrganizationId == orgId.Value));
+            eventsQuery = eventsQuery.Where(e => e.ManagerUserId == actorUserId);
         }
 
-        var events = await query
+        var perEventRaw = await eventsQuery
             .OrderByDescending(e => e.StartTime)
+            .Select(e => new
+            {
+                e.Id,
+                e.Title,
+                e.Status,
+                e.StartTime,
+                e.MaxCapacity,
+                ConfirmedCount = e.Registrations.Count(r =>
+                    r.Status == RegistrationStatus.Confirmed ||
+                    r.Status == RegistrationStatus.Attended ||
+                    r.Status == RegistrationStatus.NoShow),
+                AttendedCount = e.Registrations.Count(r => r.Status == RegistrationStatus.Attended),
+                FeedbackCount = e.Registrations.Count(r => r.Feedback != null),
+                RatingSum = e.Registrations
+                    .Where(r => r.Feedback != null)
+                    .Sum(r => (int?)r.Feedback!.Rating) ?? 0,
+                AssignedScannerCount = e.ScannerAssignments.Count()
+            })
             .ToListAsync(cancellationToken);
 
-        var eventAnalytics = events.Select(ev =>
+        var feedbackQuery = _dbContext.Feedbacks
+            .AsNoTracking()
+            .AsQueryable();
+
+        if (!isAdmin)
         {
-            var confirmedOrAttended = ev.Registrations
-                .Where(r => r.Status is RegistrationStatus.Confirmed or RegistrationStatus.Attended or RegistrationStatus.NoShow)
-                .ToList();
-            var attendedCount = confirmedOrAttended.Count(r => r.Status == RegistrationStatus.Attended);
-            var checkInRate = confirmedOrAttended.Count > 0
-                ? Math.Round((double)attendedCount / confirmedOrAttended.Count * 100.0, 1)
+            feedbackQuery = feedbackQuery.Where(f => f.Registration.Event.ManagerUserId == actorUserId);
+        }
+
+        var ratingBucketsRaw = await feedbackQuery
+            .GroupBy(f => new { f.Registration.EventId, f.Rating })
+            .Select(g => new
+            {
+                g.Key.EventId,
+                g.Key.Rating,
+                Count = g.Count()
+            })
+            .ToListAsync(cancellationToken);
+
+        var ratingByEvent = ratingBucketsRaw
+            .GroupBy(x => x.EventId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.ToDictionary(x => x.Rating, x => x.Count));
+
+        var eventAnalytics = perEventRaw.Select(ev =>
+        {
+            var checkInRate = ev.ConfirmedCount > 0
+                ? Math.Round((double)ev.AttendedCount / ev.ConfirmedCount * 100.0, 1)
                 : 0.0;
 
-            var feedbacks = ev.Registrations
-                .Where(r => r.Feedback is not null)
-                .Select(r => r.Feedback!)
-                .ToList();
-
-            var avgRating = feedbacks.Count > 0
-                ? Math.Round(feedbacks.Average(f => f.Rating), 2)
+            var avgRating = ev.FeedbackCount > 0
+                ? Math.Round((double)ev.RatingSum / ev.FeedbackCount, 2)
                 : 0.0;
 
+            var eventRatingLookup = ratingByEvent.GetValueOrDefault(ev.Id);
             var distribution = Enumerable.Range(1, 5)
-                .Select(star => new RatingBucketDto(star, feedbacks.Count(f => f.Rating == star)))
+                .Select(star => new RatingBucketDto(star, eventRatingLookup?.GetValueOrDefault(star, 0) ?? 0))
                 .ToList();
 
-            return new OrganizerEventAnalyticsDto(
+            return new ManagerEventAnalyticsDto(
                 ev.Id,
                 ev.Title,
                 ev.Status,
                 ev.StartTime,
                 ev.MaxCapacity,
-                confirmedOrAttended.Count,
-                attendedCount,
+                ev.ConfirmedCount,
+                ev.AttendedCount,
                 checkInRate,
                 avgRating,
-                feedbacks.Count,
+                ev.FeedbackCount,
+                ev.AssignedScannerCount,
                 distribution);
         }).ToList();
 
@@ -182,25 +252,38 @@ public class DashboardService : IDashboardService
             ? Math.Round((double)totalAttended / totalEligible * 100.0, 1)
             : 0.0;
 
-        var allFeedbacks = events
-            .SelectMany(e => e.Registrations)
-            .Where(r => r.Feedback is not null)
-            .Select(r => r.Feedback!)
-            .ToList();
-
-        var overallAvgRating = allFeedbacks.Count > 0
-            ? Math.Round(allFeedbacks.Average(f => f.Rating), 2)
+        var totalFeedbackCount = perEventRaw.Sum(e => e.FeedbackCount);
+        var totalRatingSum = perEventRaw.Sum(e => e.RatingSum);
+        var overallAvgRating = totalFeedbackCount > 0
+            ? Math.Round((double)totalRatingSum / totalFeedbackCount, 2)
             : 0.0;
 
+        var overallRatingLookup = ratingBucketsRaw
+            .GroupBy(x => x.Rating)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Count));
+
         var overallDistribution = Enumerable.Range(1, 5)
-            .Select(star => new RatingBucketDto(star, allFeedbacks.Count(f => f.Rating == star)))
+            .Select(star => new RatingBucketDto(star, overallRatingLookup.GetValueOrDefault(star, 0)))
             .ToList();
 
-        return new OrganizerDashboardDto(
-            OrganizationName: actor?.Organization?.Name ?? (isAdmin ? "Toàn trường" : "Đơn vị tổ chức"),
-            TotalEvents: events.Count,
-            ApprovedEvents: events.Count(e => e.Status == EventStatus.Approved),
-            PendingEvents: events.Count(e => e.Status == EventStatus.Pending),
+        var assignedScannersQuery = _dbContext.EventScannerAssignments.AsNoTracking().AsQueryable();
+        if (!isAdmin)
+        {
+            assignedScannersQuery = assignedScannersQuery.Where(a => a.Event.ManagerUserId == actorUserId);
+        }
+
+        var distinctScannerCount = await assignedScannersQuery
+            .Select(a => a.ScannerUserId)
+            .Distinct()
+            .CountAsync(cancellationToken);
+
+        return new ManagerDashboardDto(
+            ManagerName: actorInfo?.FullName ?? (isAdmin ? "Quản trị viên Phòng CTSV" : "Chủ nhiệm Sự kiện"),
+            FacultyName: actorInfo?.FacultyName ?? (isAdmin ? "Trường Đại học Đại Nam" : null),
+            TotalEvents: perEventRaw.Count,
+            ApprovedEvents: perEventRaw.Count(e => e.Status == EventStatus.Approved),
+            PendingEvents: perEventRaw.Count(e => e.Status == EventStatus.Pending),
+            TotalAssignedScanners: distinctScannerCount,
             OverallAttendanceRate: overallAttendanceRate,
             OverallAverageRating: overallAvgRating,
             OverallRatingDistribution: overallDistribution,

@@ -2,11 +2,7 @@ using StudentEvent.Domain.Enums;
 
 namespace StudentEvent.Application.DTOs.Registrations;
 
-public record RegisterEventBody(RegistrationRoleType RoleType = RegistrationRoleType.Participant);
-
-public record RegisterEventRequest(
-    Guid EventId,
-    RegistrationRoleType RoleType = RegistrationRoleType.Participant);
+public record RegisterEventRequest(Guid EventId);
 
 public record RegistrationDto(
     Guid Id,
@@ -18,7 +14,6 @@ public record RegistrationDto(
     int DrlPoints,
     bool RequireCheckOut,
     Guid StudentId,
-    RegistrationRoleType RoleType,
     RegistrationStatus Status,
     string? TicketCode,
     DateTimeOffset RegisteredAt,
@@ -27,7 +22,11 @@ public record RegistrationDto(
     DateTimeOffset? CheckOutTime,
     bool HasFeedback,
     Guid? CertificateId,
-    string? CertificateVerificationCode);
+    string? CertificateVerificationCode,
+    DateTimeOffset? UpdatedAt = null,
+    Guid? AppealId = null,
+    AppealStatus? AppealStatus = null,
+    string? AppealReviewNote = null);
 
 public record EventParticipantDto(
     Guid RegistrationId,
@@ -36,7 +35,6 @@ public record EventParticipantDto(
     string FullName,
     string Email,
     string? FacultyName,
-    RegistrationRoleType RoleType,
     RegistrationStatus Status,
     string? TicketCode,
     DateTimeOffset RegisteredAt,

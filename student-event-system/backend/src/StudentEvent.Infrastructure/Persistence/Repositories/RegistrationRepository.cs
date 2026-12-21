@@ -11,15 +11,32 @@ public class RegistrationRepository : Repository<Registration>, IRegistrationRep
     {
     }
 
+    public async Task<Registration?> GetByIdWithDetailsAsync(
+        Guid id,
+        CancellationToken cancellationToken = default) =>
+        await DbSet
+            .Include(r => r.Event)
+                .ThenInclude(e => e.Faculty)
+            .Include(r => r.Student)
+                .ThenInclude(s => s.Faculty)
+            .Include(r => r.CheckIn)
+                .ThenInclude(c => c!.VerifiedByUser)
+            .Include(r => r.Feedback)
+            .Include(r => r.Certificate)
+            .FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
+
     public async Task<Registration?> GetActiveByEventAndStudentAsync(
         Guid eventId,
         Guid studentId,
         CancellationToken cancellationToken = default) =>
         await DbSet
             .Include(r => r.Event)
+                .ThenInclude(e => e.Faculty)
             .Include(r => r.CheckIn)
+                .ThenInclude(c => c!.VerifiedByUser)
             .Include(r => r.Feedback)
             .Include(r => r.Certificate)
+            .Include(r => r.AbsenceAppeal)
             .FirstOrDefaultAsync(
                 r => r.EventId == eventId
                      && r.StudentId == studentId
@@ -31,25 +48,59 @@ public class RegistrationRepository : Repository<Registration>, IRegistrationRep
         DateTimeOffset startTime,
         DateTimeOffset endTime,
         Guid excludeEventId,
-        CancellationToken cancellationToken = default) =>
-        await DbSet
+        CancellationToken cancellationToken = default)
+    {
+        var startUtc = startTime.ToUniversalTime();
+        var endUtc = endTime.ToUniversalTime();
+        return await DbSet
             .AsNoTracking()
             .AnyAsync(
                 r => r.StudentId == studentId
                      && r.EventId != excludeEventId
                      && r.Status == RegistrationStatus.Confirmed
-                     && r.Event.StartTime < endTime
-                     && r.Event.EndTime > startTime,
+                     && r.Event.Status != EventStatus.Cancelled
+                     && r.Event.StartTime < endUtc
+                     && r.Event.EndTime > startUtc,
                 cancellationToken);
+    }
 
     public async Task<Registration?> GetByTicketCodeAsync(
         string ticketCode,
-        CancellationToken cancellationToken = default) =>
-        await DbSet
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = ticketCode.Trim();
+        return await DbSet
             .Include(r => r.Event)
+                .ThenInclude(e => e.Faculty)
             .Include(r => r.Student)
+                .ThenInclude(s => s.Faculty)
             .Include(r => r.CheckIn)
-            .FirstOrDefaultAsync(r => r.TicketCode == ticketCode, cancellationToken);
+                .ThenInclude(c => c!.VerifiedByUser)
+            .FirstOrDefaultAsync(
+                r => r.TicketCode != null && r.TicketCode.ToUpper() == normalized.ToUpper(),
+                cancellationToken);
+    }
+
+    public async Task<Registration?> GetByEventAndStudentCodeAsync(
+        Guid eventId,
+        string studentCode,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = studentCode.Trim().ToUpperInvariant();
+        return await DbSet
+            .Include(r => r.Event)
+                .ThenInclude(e => e.Faculty)
+            .Include(r => r.Student)
+                .ThenInclude(s => s.Faculty)
+            .Include(r => r.CheckIn)
+                .ThenInclude(c => c!.VerifiedByUser)
+            .Where(r => r.EventId == eventId &&
+                        r.Student.StudentCode != null &&
+                        r.Student.StudentCode.ToUpper() == normalized)
+            .OrderByDescending(r => r.Status != RegistrationStatus.Cancelled)
+            .ThenByDescending(r => r.RegisteredAt)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
 
     public async Task<Registration?> GetNextWaitlistedAsync(
         Guid eventId,
@@ -59,15 +110,44 @@ public class RegistrationRepository : Repository<Registration>, IRegistrationRep
             .OrderBy(r => r.RegisteredAt)
             .FirstOrDefaultAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<Registration>> GetWaitlistedFifoWithStudentsAsync(
+        Guid eventId,
+        CancellationToken cancellationToken = default) =>
+        await DbSet
+            .Include(r => r.Student)
+            .Where(r => r.EventId == eventId && r.Status == RegistrationStatus.Waitlisted)
+            .OrderBy(r => r.RegisteredAt)
+            .ThenBy(r => r.Id)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<Registration>> GetConfirmedOrWaitlistedWithStudentsAsync(
+        Guid eventId,
+        CancellationToken cancellationToken = default) =>
+        await DbSet
+            .Include(r => r.Student)
+            .Where(r => r.EventId == eventId &&
+                        (r.Status == RegistrationStatus.Confirmed || r.Status == RegistrationStatus.Waitlisted))
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<Registration>> GetConfirmedByEventIdAsync(
+        Guid eventId,
+        CancellationToken cancellationToken = default) =>
+        await DbSet
+            .AsNoTracking()
+            .Where(r => r.EventId == eventId && r.Status == RegistrationStatus.Confirmed)
+            .ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyList<Registration>> GetByStudentIdAsync(
         Guid studentId,
         CancellationToken cancellationToken = default) =>
         await DbSet
             .AsNoTracking()
             .Include(r => r.Event)
+                .ThenInclude(e => e.Faculty)
             .Include(r => r.CheckIn)
             .Include(r => r.Feedback)
             .Include(r => r.Certificate)
+            .Include(r => r.AbsenceAppeal)
             .Where(r => r.StudentId == studentId)
             .OrderByDescending(r => r.RegisteredAt)
             .ToListAsync(cancellationToken);
@@ -82,6 +162,7 @@ public class RegistrationRepository : Repository<Registration>, IRegistrationRep
             .Include(r => r.Student)
                 .ThenInclude(s => s.Faculty)
             .Include(r => r.CheckIn)
+                .ThenInclude(c => c!.VerifiedByUser)
             .Where(r => r.EventId == eventId);
 
         if (!string.IsNullOrWhiteSpace(studentCodeSearch))
@@ -98,4 +179,13 @@ public class RegistrationRepository : Repository<Registration>, IRegistrationRep
             .ThenBy(r => r.RegisteredAt)
             .ToListAsync(cancellationToken);
     }
+
+    public async Task<int> CountAttendedByEventIdAsync(
+        Guid eventId,
+        CancellationToken cancellationToken = default) =>
+        await DbSet
+            .AsNoTracking()
+            .CountAsync(
+                r => r.EventId == eventId && r.Status == RegistrationStatus.Attended,
+                cancellationToken);
 }

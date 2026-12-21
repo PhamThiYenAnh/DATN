@@ -35,7 +35,7 @@ public class CertificateGenerationJob
                     .ThenInclude(s => s.Faculty)
             .Include(c => c.Registration)
                 .ThenInclude(r => r.Event)
-                    .ThenInclude(e => e.Organization)
+                    .ThenInclude(e => e.Faculty)
             .FirstOrDefaultAsync(c => c.RegistrationId == registrationId);
 
         if (cert is null)
@@ -48,9 +48,9 @@ public class CertificateGenerationJob
             cert.VerificationCode,
             cert.Registration.Student.FullName,
             cert.Registration.Student.StudentCode ?? "N/A",
-            cert.Registration.Student.Faculty?.Name ?? "Đại học",
+            cert.Registration.Student.Faculty?.Name ?? "Trường Đại học Đại Nam",
             cert.Registration.Event.Title,
-            cert.Registration.Event.Organization?.Name ?? "Ban Tổ chức Sự kiện",
+            cert.Registration.Event.Faculty?.Name ?? "Phòng Công tác Sinh viên - Đại học Đại Nam",
             cert.Registration.Event.StartTime,
             cert.IssuedAt,
             $"{baseUrl.TrimEnd('/')}/verify/{cert.VerificationCode}");

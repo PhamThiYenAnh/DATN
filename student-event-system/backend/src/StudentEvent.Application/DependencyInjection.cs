@@ -14,11 +14,16 @@ public static class DependencyInjection
 
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<ICatalogService, CatalogService>();
+        services.AddScoped<IAdminMasterDataService, AdminMasterDataService>();
+        services.AddScoped<IAdminUserService, AdminUserService>();
+        services.AddScoped<IWaitlistPromotionService, WaitlistPromotionService>();
         services.AddScoped<IEventService, EventService>();
+        services.AddScoped<IEventRecommendationService, EventRecommendationService>();
         services.AddScoped<IRegistrationService, RegistrationService>();
         services.AddScoped<ICheckInService, CheckInService>();
         services.AddScoped<IDrlService, DrlService>();
         services.AddScoped<ICertificateService, CertificateService>();
+        services.AddScoped<IAbsenceAppealService, AbsenceAppealService>();
 
         return services;
     }

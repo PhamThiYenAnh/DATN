@@ -1,0 +1,14 @@
+# Generated LAN SSL certificates and private keys (never commit to Git)
+lan-https-demo/certs/*.crt
+lan-https-demo/certs/*.key
+lan-https-demo/certs/*.pem
+lan-https-demo/certs/*.pfx
+lan-https-demo/certs/*.srl
+lan-https-demo/certs/*.cnf
+lan-https-demo/certs/lan-ip.txt
+lan-https-demo/.env.lan
+
+# Local production backup dumps and upload archives
+production/backups/
+*.dump
+*.tar.gz

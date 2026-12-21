@@ -23,6 +23,10 @@ public class FeedbackConfiguration : IEntityTypeConfiguration<Feedback>
         builder.Property(f => f.Comment)
             .HasMaxLength(2000);
 
+        builder.Property(f => f.IsAnonymous)
+            .IsRequired()
+            .HasDefaultValue(false);
+
         // PostgreSQL native JSONB column for flexible event survey responses
         builder.Property(f => f.SurveyAnswers)
             .HasColumnType("jsonb");

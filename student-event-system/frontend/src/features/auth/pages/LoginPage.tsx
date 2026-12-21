@@ -1,24 +1,49 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { LogIn, Sparkles } from 'lucide-react';
-import { Card } from '@/components/ui/Card';
-import { Button } from '@/components/ui/Button';
+import { AlertCircle, Eye, EyeOff, Loader2, Lock, LogIn, User } from 'lucide-react';
+import { DnuAuthShell } from '@/features/auth/components/DnuAuthShell';
 import { authApi } from '@/features/auth/api';
-import { useAuthStore } from '@/store/authStore';
+import { getRoleHomePath, useAuthStore, UserRole } from '@/store/authStore';
 import { toast } from '@/store/toastStore';
 
-const demoAccounts = [
-  { label: 'Sinh viên 1', id: 'SV20240001', pass: 'Student@123' },
-  { label: 'CLB IT (Organizer)', id: 'organizer.it@university.edu.vn', pass: 'Organizer@123' },
-  { label: 'Admin CTSV', id: 'admin@university.edu.vn', pass: 'Admin@123' },
-];
+function resolvePostLoginPath(role: UserRole, locationState: unknown): string {
+  const fromLoc = (
+    locationState as { from?: { pathname?: string; search?: string; hash?: string } } | null
+  )?.from;
+  const rawFrom = fromLoc?.pathname
+    ? `${fromLoc.pathname}${fromLoc.search ?? ''}${fromLoc.hash ?? ''}`
+    : undefined;
+
+  const defaultPath = getRoleHomePath(role);
+  const isAuthPath =
+    !rawFrom ||
+    rawFrom === '/' ||
+    rawFrom === '/login' ||
+    rawFrom === '/register' ||
+    rawFrom === '/forgot-password';
+
+  if (isAuthPath) {
+    return defaultPath;
+  }
+
+  const isRoleCompatible =
+    !(rawFrom.startsWith('/admin') && role !== 'Admin') &&
+    !(rawFrom.startsWith('/manager') && role !== 'EventManager') &&
+    !(rawFrom.startsWith('/scanner') && role !== 'TicketScanner') &&
+    !(rawFrom.startsWith('/student') && role !== 'Student');
+
+  return isRoleCompatible ? rawFrom : defaultPath;
+}
 
 export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const setAuth = useAuthStore((s) => s.setAuth);
+  const errorRef = useRef<HTMLDivElement>(null);
+
   const [emailOrStudentCode, setEmailOrStudentCode] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -26,100 +51,154 @@ export function LoginPage() {
     e.preventDefault();
     setError(null);
     setLoading(true);
+
     try {
-      const result = await authApi.login({ emailOrStudentCode, password });
+      const result = await authApi.login({
+        emailOrStudentCode: emailOrStudentCode.trim(),
+        password,
+      });
       setAuth(result.accessToken, result.refreshToken, result.user);
       toast.success(`Chào mừng trở lại, ${result.user.fullName}!`);
-      const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
-      const defaultPath = result.user.role === 'Student' ? '/student/registrations' : '/admin';
-      navigate(from && from !== '/login' ? from : defaultPath, { replace: true });
+      const target = resolvePostLoginPath(result.user.role, location.state);
+      navigate(target, { replace: true });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Đăng nhập thất bại.';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Thông tin đăng nhập chưa chính xác. Vui lòng thử lại.';
       setError(msg);
       toast.error(msg);
+      window.requestAnimationFrame(() => {
+        errorRef.current?.focus();
+      });
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="mx-auto max-w-md py-6">
-      <Card className="space-y-5">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Đăng nhập hệ thống</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Dùng Email hoặc Mã số sinh viên (MSSV) để đăng nhập.
-          </p>
-        </div>
-
+    <DnuAuthShell
+      title="Đăng nhập"
+      subtitle="Đăng nhập bằng Tên tài khoản, MSSV hoặc Email Đại học Đại Nam"
+    >
+      <div className="space-y-6">
         {error && (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-            {error}
+          <div
+            ref={errorRef}
+            role="alert"
+            tabIndex={-1}
+            className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-sm text-rose-800 focus:outline-none focus:ring-2 focus:ring-rose-400"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />
+            <span>{error}</span>
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">
-              Email hoặc MSSV
+          <div className="space-y-1.5">
+            <label
+              htmlFor="login-identifier"
+              className="block text-sm font-semibold text-stone-800"
+            >
+              Tên đăng nhập, MSSV hoặc Email
             </label>
-            <input
-              type="text"
-              required
-              value={emailOrStudentCode}
-              onChange={(e) => setEmailOrStudentCode(e.target.value)}
-              placeholder="SV20240001 hoặc sv01@university.edu.vn"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
-            />
+            <div className="relative">
+              <User
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400"
+              />
+              <input
+                id="login-identifier"
+                name="username"
+                type="text"
+                autoComplete="username"
+                required
+                disabled={loading}
+                placeholder="Nhập tên đăng nhập, MSSV hoặc Email"
+                value={emailOrStudentCode}
+                onChange={(e) => setEmailOrStudentCode(e.target.value)}
+                className="h-12 w-full rounded-xl border border-stone-300 bg-white pl-10 pr-3.5 text-sm text-stone-900 placeholder:text-stone-400 transition-colors focus:border-[#F36F21] focus:outline-none focus:ring-4 focus:ring-[#F36F21]/20 disabled:bg-stone-50"
+              />
+            </div>
           </div>
 
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">Mật khẩu</label>
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
-            />
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="login-password"
+                className="block text-sm font-semibold text-stone-800"
+              >
+                Mật khẩu
+              </label>
+              <Link
+                to="/forgot-password"
+                className="text-xs font-semibold text-[#B84308] underline-offset-4 hover:text-[#DC5912] hover:underline"
+              >
+                Quên mật khẩu?
+              </Link>
+            </div>
+            <div className="relative">
+              <Lock
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400"
+              />
+              <input
+                id="login-password"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                required
+                disabled={loading}
+                placeholder="Nhập mật khẩu"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="h-12 w-full rounded-xl border border-stone-300 bg-white pl-10 pr-12 text-sm text-stone-900 placeholder:text-stone-400 transition-colors focus:border-[#F36F21] focus:outline-none focus:ring-4 focus:ring-[#F36F21]/20 disabled:bg-stone-50"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                aria-pressed={showPassword}
+                className="absolute right-1.5 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-stone-500 transition-colors hover:bg-stone-100 hover:text-stone-800"
+              >
+                {showPassword ? (
+                  <EyeOff className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Eye className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
+            </div>
           </div>
 
-          <Button type="submit" disabled={loading} className="w-full" size="lg">
-            <LogIn className="h-4 w-4" />
-            {loading ? 'Đang đăng nhập...' : 'Đăng nhập'}
-          </Button>
+          <button
+            type="submit"
+            disabled={loading}
+            className="mt-2 inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#F36F21] px-5 text-sm font-bold text-white shadow-[0_10px_24px_-6px_rgba(243,111,33,0.45)] transition-all hover:bg-[#DC5912] active:bg-[#B84308] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#F36F21]/30 disabled:cursor-not-allowed disabled:opacity-65"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Đang đăng nhập...
+              </>
+            ) : (
+              <>
+                <LogIn className="h-4 w-4" aria-hidden="true" />
+                Đăng nhập
+              </>
+            )}
+          </button>
         </form>
 
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-            <Sparkles className="h-3.5 w-3.5 text-brand-600" />
-            Điền nhanh tài khoản mẫu (Seed Data):
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {demoAccounts.map((acc) => (
-              <button
-                key={acc.id}
-                type="button"
-                onClick={() => {
-                  setEmailOrStudentCode(acc.id);
-                  setPassword(acc.pass);
-                }}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-brand-400 hover:text-brand-700"
-              >
-                {acc.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <p className="text-center text-sm text-slate-500">
+        <p className="text-center text-sm text-stone-600">
           Chưa có tài khoản sinh viên?{' '}
-          <Link to="/register" className="font-medium text-brand-600 hover:underline">
+          <Link
+            to="/register"
+            className="font-bold text-[#B84308] underline-offset-4 hover:text-[#DC5912] hover:underline"
+          >
             Đăng ký ngay
           </Link>
         </p>
-      </Card>
-    </div>
+      </div>
+    </DnuAuthShell>
   );
 }
