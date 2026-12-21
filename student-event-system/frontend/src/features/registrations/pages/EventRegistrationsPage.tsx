@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
+  ArrowLeft,
   BarChart3,
+  Download,
   Filter,
   MessageSquareText,
   QrCode,
@@ -28,6 +30,7 @@ import { certificatesApi } from '@/features/certificates/api';
 import { EventFeedbackAnalytics } from '@/features/certificates/types';
 import { checkInApi } from '@/features/checkin/api';
 import { SuspiciousCheckInAttemptType, SuspiciousCheckInLogItem } from '@/features/checkin/types';
+import { drlApi } from '@/features/drl/api';
 import { registrationsApi } from '@/features/registrations/api';
 import { EventRegistrationsSummary, RegistrationStatus } from '@/features/registrations/types';
 import { useAuthStore } from '@/store/authStore';
@@ -54,22 +57,22 @@ const statusTone: Record<RegistrationStatus, 'success' | 'warning' | 'neutral' |
 };
 
 const statusLabel: Record<RegistrationStatus, string> = {
-  Confirmed: 'Confirmed',
-  Waitlisted: 'Waitlisted',
-  Cancelled: 'Cancelled',
-  Attended: 'Attended',
-  NoShow: 'NoShow',
-  Excused: 'Vắng có phép',
+  Confirmed: 'Chính thức (Confirmed)',
+  Waitlisted: 'Danh sách chờ (Waitlisted)',
+  Cancelled: 'Đã hủy (Cancelled)',
+  Attended: 'Đã tham dự (Attended)',
+  NoShow: 'Vắng mặt (No-Show)',
+  Excused: 'Vắng có phép (Excused)',
 };
 
 const statusOptions: Array<{ value: 'ALL' | RegistrationStatus; label: string }> = [
   { value: 'ALL', label: 'Tất cả trạng thái' },
-  { value: 'Confirmed', label: 'Confirmed (Chính thức)' },
-  { value: 'Waitlisted', label: 'Waitlisted (Hàng chờ)' },
-  { value: 'Attended', label: 'Attended (Đã tham dự)' },
-  { value: 'NoShow', label: 'NoShow (Vắng mặt)' },
-  { value: 'Excused', label: 'Excused (Vắng có phép)' },
-  { value: 'Cancelled', label: 'Cancelled (Đã hủy)' },
+  { value: 'Confirmed', label: 'Chính thức (Confirmed)' },
+  { value: 'Waitlisted', label: 'Danh sách chờ (Waitlisted)' },
+  { value: 'Attended', label: 'Đã tham dự (Attended)' },
+  { value: 'NoShow', label: 'Vắng mặt (No-Show)' },
+  { value: 'Excused', label: 'Vắng có phép (Excused)' },
+  { value: 'Cancelled', label: 'Đã hủy (Cancelled)' },
 ];
 
 const surveyQuestionTitles: Record<string, string> = {
@@ -95,6 +98,21 @@ export function EventRegistrationsPage() {
 
   const [suspiciousLogs, setSuspiciousLogs] = useState<SuspiciousCheckInLogItem[]>([]);
   const [loadingSuspicious, setLoadingSuspicious] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
+
+  async function handleExportExcel() {
+    if (!eventId) return;
+    setExportingExcel(true);
+    try {
+      const safeTitle = (summary?.eventTitle || 'SuKien').slice(0, 30);
+      await drlApi.downloadEventExcel(eventId, `DRL_${safeTitle}.xlsx`);
+      toast.success('Đã tải xuống file Excel điểm rèn luyện.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Không xuất được Excel ĐRL.');
+    } finally {
+      setExportingExcel(false);
+    }
+  }
 
   const loadRegistrations = useCallback(async () => {
     if (!eventId) return;
@@ -168,23 +186,46 @@ export function EventRegistrationsPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-[#181512] dark:text-white">
-            Quản lý Sự kiện {summary ? `— ${summary.eventTitle}` : ''}
-          </h1>
-          <p className="text-sm text-[#7A7068] dark:text-[#9C9289]">
-            Theo dõi danh sách sinh viên tham dự, phân tích khảo sát sau sự kiện và cảnh báo chống điểm danh hộ.
-          </p>
+      {/* Contextual Back Link + Event Header + Primary/Secondary Ops Actions */}
+      <div className="space-y-3">
+        <Link
+          to={`${routePrefix}/events`}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6B615A] transition-colors hover:text-[#E05A10] dark:text-[#A89E96] dark:hover:text-[#FF944D]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Quay lại danh sách sự kiện</span>
+        </Link>
+
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-[#181512] dark:text-white">
+              Quản lý Sự kiện {summary ? `— ${summary.eventTitle}` : ''}
+            </h1>
+            <p className="mt-0.5 text-sm text-[#7A7068] dark:text-[#9C9289]">
+              Theo dõi danh sách sinh viên tham dự, phân tích khảo sát sau sự kiện và cảnh báo chống điểm danh hộ.
+            </p>
+          </div>
+
+          {eventId && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={exportingExcel}
+                onClick={() => void handleExportExcel()}
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                {exportingExcel ? 'Đang xuất...' : 'Xuất Excel ĐRL'}
+              </Button>
+              <Link to={`${routePrefix}/events/${eventId}/live-qr`}>
+                <Button size="sm">
+                  <QrCode className="h-4 w-4" aria-hidden="true" />
+                  Màn hình Chiếu QR động
+                </Button>
+              </Link>
+            </div>
+          )}
         </div>
-        {eventId && (
-          <Link to={`${routePrefix}/events/${eventId}/live-qr`}>
-            <Button size="sm">
-              <QrCode className="h-4 w-4" />
-              Màn hình Chiếu QR động
-            </Button>
-          </Link>
-        )}
       </div>
 
       {/* 3 Management Tabs */}
@@ -257,19 +298,19 @@ export function EventRegistrationsPage() {
                 </p>
               </Card>
               <Card className="p-3.5">
-                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Confirmed</p>
+                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Chính thức (Confirmed)</p>
                 <p className="mt-1 text-xl font-bold text-emerald-600">{summary.confirmedCount}</p>
               </Card>
               <Card className="p-3.5">
-                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Waitlisted</p>
+                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Danh sách chờ (Waitlisted)</p>
                 <p className="mt-1 text-xl font-bold text-amber-600">{summary.waitlistedCount}</p>
               </Card>
               <Card className="p-3.5">
-                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Attended</p>
+                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Đã tham dự (Attended)</p>
                 <p className="mt-1 text-xl font-bold text-brand-600">{summary.attendedCount}</p>
               </Card>
               <Card className="p-3.5">
-                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">No-Show</p>
+                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Vắng mặt (No-Show)</p>
                 <p className="mt-1 text-xl font-bold text-rose-600">{summary.noShowCount}</p>
               </Card>
             </div>

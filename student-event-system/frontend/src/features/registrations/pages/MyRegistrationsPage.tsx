@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Award, CalendarDays, FileCheck2, List, QrCode, Star, Trash2 } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Award, CalendarDays, FileCheck2, List, QrCode, ScanLine, Star, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -258,17 +258,37 @@ export function MyRegistrationsPage() {
 
                     <div className="flex flex-wrap items-center gap-2">
                       {reg.status === 'Confirmed' && reg.ticketCode && (
-                        <Button size="sm" onClick={() => setQrTicket(reg)}>
-                          <QrCode className="h-4 w-4" />
-                          Mã QR vé
-                        </Button>
+                        <>
+                          <Button
+                            size="sm"
+                            title="Mở mã QR vé cá nhân để đưa cho Người Soát Vé tại cổng vào"
+                            onClick={() => setQrTicket(reg)}
+                          >
+                            <QrCode className="h-4 w-4" aria-hidden="true" />
+                            Xem vé QR tại cổng
+                          </Button>
+                          <Link to={`/student/checkin?eventId=${reg.eventId}`}>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              title="Mở camera quét mã QR động 30 giây chiếu trên màn hình hội trường"
+                            >
+                              <ScanLine className="h-4 w-4 text-[#F36F21]" aria-hidden="true" />
+                              Quét QR màn chiếu
+                            </Button>
+                          </Link>
+                        </>
                       )}
 
                       {(reg.status === 'Confirmed' || reg.status === 'Waitlisted') && (
-                        <Button variant="outline" size="sm" onClick={() => setCancelTarget(reg)}>
-                          <Trash2 className="h-3.5 w-3.5" />
-                          Hủy
-                        </Button>
+                        <button
+                          type="button"
+                          onClick={() => setCancelTarget(reg)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-transparent px-2.5 py-1.5 text-xs font-medium text-[#7A7068] transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:text-[#9C9289] dark:hover:border-rose-500/30 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Hủy vé
+                        </button>
                       )}
 
                       {canSubmitAppeal && (
@@ -319,6 +339,7 @@ export function MyRegistrationsPage() {
         <TicketQrModal
           open={Boolean(qrTicket)}
           onClose={() => setQrTicket(null)}
+          eventId={qrTicket.eventId}
           eventTitle={qrTicket.eventTitle}
           ticketCode={qrTicket.ticketCode}
           eventStartTime={qrTicket.eventStartTime}

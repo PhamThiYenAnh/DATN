@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronRight,
   Crown,
+  ExternalLink,
   FileText,
   Home,
   Layers,
@@ -46,7 +47,13 @@ interface NavMenuItem {
   mobileLabel?: string;
   icon: typeof Home;
   external?: boolean;
-  match?: (pathname: string, searchParams: URLSearchParams) => boolean;
+  match?: (pathname: string) => boolean;
+}
+
+interface NavSection {
+  key: string;
+  title?: string;
+  items: NavMenuItem[];
 }
 
 function getInitials(fullName?: string | null): string {
@@ -82,142 +89,80 @@ function getBrandAccent(portalRole: UserRole): string {
   }
 }
 
-function buildNavItems(portalRole: UserRole): NavMenuItem[] {
+function buildNavSections(portalRole: UserRole): NavSection[] {
   if (portalRole === 'Student') {
     return [
       {
-        key: 'home',
-        to: '/events',
-        label: 'Trang chủ',
-        mobileLabel: 'Trang chủ',
-        icon: Home,
-        match: (p, sp) => p === '/events' && sp.get('view') !== 'explore',
-      },
-      {
-        key: 'explore',
-        to: '/events?view=explore',
-        label: 'Khám phá sự kiện',
-        mobileLabel: 'Sự kiện',
-        icon: CalendarDays,
-        match: (p, sp) =>
-          (p === '/events' && sp.get('view') === 'explore') ||
-          p.startsWith('/events/') ||
-          p.startsWith('/faculties/'),
-      },
-      {
-        key: 'registrations',
-        to: '/student/registrations',
-        label: 'Vé của tôi',
-        mobileLabel: 'Vé',
-        icon: Ticket,
-        match: (p) => p.startsWith('/student/registrations'),
-      },
-      {
-        key: 'checkin',
-        to: '/student/checkin',
-        label: 'Điểm danh QR',
-        mobileLabel: 'QR',
-        icon: QrCode,
-        match: (p) => p.startsWith('/student/checkin'),
-      },
-      {
-        key: 'drl',
-        to: '/student/drl',
-        label: 'Điểm rèn luyện',
-        mobileLabel: 'ĐRL',
-        icon: Star,
-        match: (p) => p.startsWith('/student/drl'),
-      },
-      {
-        key: 'certificates',
-        to: '/student/certificates',
-        label: 'Chứng nhận',
-        mobileLabel: 'Chứng nhận',
-        icon: Award,
-        match: (p) => p.startsWith('/student/certificates'),
-      },
-      {
-        key: 'profile',
-        to: '/student/profile',
-        label: 'Hồ sơ',
-        mobileLabel: 'Hồ sơ',
-        icon: User,
-        match: (p) => p.startsWith('/student/profile'),
+        key: 'student-main',
+        items: [
+          {
+            key: 'explore',
+            to: '/events',
+            label: 'Khám phá sự kiện',
+            mobileLabel: 'Sự kiện',
+            icon: CalendarDays,
+            match: (p) =>
+              p === '/events' || p.startsWith('/events/') || p.startsWith('/faculties/'),
+          },
+          {
+            key: 'registrations',
+            to: '/student/registrations',
+            label: 'Vé của tôi',
+            mobileLabel: 'Vé',
+            icon: Ticket,
+            match: (p) => p.startsWith('/student/registrations'),
+          },
+          {
+            key: 'checkin',
+            to: '/student/checkin',
+            label: 'Quét QR Hội trường',
+            mobileLabel: 'Quét QR',
+            icon: QrCode,
+            match: (p) => p.startsWith('/student/checkin'),
+          },
+          {
+            key: 'drl',
+            to: '/student/drl',
+            label: 'Điểm rèn luyện',
+            mobileLabel: 'ĐRL',
+            icon: Star,
+            match: (p) => p.startsWith('/student/drl'),
+          },
+          {
+            key: 'certificates',
+            to: '/student/certificates',
+            label: 'Chứng nhận',
+            mobileLabel: 'Chứng nhận',
+            icon: Award,
+            match: (p) => p.startsWith('/student/certificates'),
+          },
+        ],
       },
     ];
   }
 
-  if (portalRole === 'Admin') {
+  if (portalRole === 'TicketScanner') {
     return [
       {
-        key: 'admin-dashboard',
-        to: '/admin',
-        label: 'Dashboard toàn trường',
-        icon: Home,
-        match: (p) => p === '/admin',
-      },
-      {
-        key: 'admin-events',
-        to: '/admin/events',
-        label: 'Quản lý & Phân công SK',
-        icon: CalendarDays,
-        match: (p) => p.startsWith('/admin/events'),
-      },
-      {
-        key: 'admin-approvals',
-        to: '/admin/approvals',
-        label: 'Duyệt đề xuất',
-        icon: CheckSquare,
-        match: (p) => p.startsWith('/admin/approvals'),
-      },
-      {
-        key: 'admin-appeals',
-        to: '/admin/appeals',
-        label: 'Giải trình vắng mặt',
-        icon: FileText,
-        match: (p) => p.startsWith('/admin/appeals'),
-      },
-      {
-        key: 'admin-scan',
-        to: '/admin/scan-ticket',
-        label: 'Giám sát Soát vé',
-        icon: QrCode,
-        match: (p) => p.startsWith('/admin/scan-ticket'),
-      },
-      {
-        key: 'admin-master-data',
-        to: '/admin/master-data',
-        label: 'Danh mục hệ thống',
-        icon: Layers,
-        match: (p) => p.startsWith('/admin/master-data'),
-      },
-      {
-        key: 'admin-users',
-        to: '/admin/users',
-        label: 'Quản lý người dùng',
-        icon: Users,
-        match: (p) => p.startsWith('/admin/users'),
-      },
-      {
-        key: 'admin-profile',
-        to: '/admin/profile',
-        label: 'Hồ sơ cá nhân',
-        icon: User,
-        match: (p) => p.startsWith('/admin/profile'),
-      },
-      {
-        key: 'portal-events',
-        to: '/events',
-        label: 'Cổng sự kiện DNU',
-        icon: Monitor,
-        match: (p) => p.startsWith('/events') || p.startsWith('/faculties'),
-      },
-      {
-        key: 'hangfire',
-        to: '/hangfire',
-        label: 'Hangfire Dashboard',
-        icon: BarChart2,
-        external: true,
+        key: 'scanner-main',
+        items: [
+          {
+            key: 'scanner-desk',
+            to: '/scanner',
+            label: 'Trạm Soát Vé QR',
+            mobileLabel: 'Soát vé',
+            icon: ScanLine,
+            match: (p) => p === '/scanner',
+          },
+          {
+            key: 'scanner-events',
+            to: '/scanner/events',
+            label: 'Lịch trực soát vé',
+            mobileLabel: 'Lịch trực',
+            icon: CalendarDays,
+            match: (p) => p.startsWith('/scanner/events'),
+          },
+        ],
       },
     ];
   }
@@ -225,100 +170,150 @@ function buildNavItems(portalRole: UserRole): NavMenuItem[] {
   if (portalRole === 'EventManager') {
     return [
       {
-        key: 'manager-dashboard',
-        to: '/manager',
-        label: 'Dashboard Chủ nhiệm',
-        icon: LayoutGrid,
-        match: (p) => p === '/manager',
+        key: 'manager-ops',
+        title: 'Điều hành sự kiện',
+        items: [
+          {
+            key: 'manager-dashboard',
+            to: '/manager',
+            label: 'Tổng quan Chủ nhiệm',
+            icon: LayoutGrid,
+            match: (p) => p === '/manager',
+          },
+          {
+            key: 'manager-events',
+            to: '/manager/events',
+            label: 'Sự kiện phụ trách',
+            icon: CalendarPlus,
+            match: (p) => p.startsWith('/manager/events'),
+          },
+          {
+            key: 'manager-appeals',
+            to: '/manager/appeals',
+            label: 'Duyệt đơn xin vắng',
+            icon: FileText,
+            match: (p) => p.startsWith('/manager/appeals'),
+          },
+        ],
       },
       {
-        key: 'manager-events',
-        to: '/manager/events',
-        label: 'Sự kiện phụ trách',
-        icon: CalendarPlus,
-        match: (p) => p.startsWith('/manager/events'),
-      },
-      {
-        key: 'manager-scan',
-        to: '/manager/scan-ticket',
-        label: 'Quét vé / Điểm danh',
-        icon: QrCode,
-        match: (p) => p.startsWith('/manager/scan-ticket'),
-      },
-      {
-        key: 'manager-appeals',
-        to: '/manager/appeals',
-        label: 'Giải trình vắng mặt',
-        icon: FileText,
-        match: (p) => p.startsWith('/manager/appeals'),
-      },
-      {
-        key: 'manager-profile',
-        to: '/manager/profile',
-        label: 'Hồ sơ cá nhân',
-        icon: User,
-        match: (p) => p.startsWith('/manager/profile'),
-      },
-      {
-        key: 'portal-events',
-        to: '/events',
-        label: 'Cổng sự kiện DNU',
-        icon: CalendarDays,
-        match: (p) => p.startsWith('/events') || p.startsWith('/faculties'),
+        key: 'manager-tools',
+        title: 'Tác nghiệp & Cổng thông tin',
+        items: [
+          {
+            key: 'manager-scan',
+            to: '/manager/scan-ticket',
+            label: 'Hỗ trợ Soát vé QR',
+            icon: QrCode,
+            match: (p) => p.startsWith('/manager/scan-ticket'),
+          },
+          {
+            key: 'portal-events',
+            to: '/events',
+            label: 'Xem cổng Sinh viên',
+            icon: Monitor,
+            match: (p) => p.startsWith('/events') || p.startsWith('/faculties'),
+          },
+        ],
       },
     ];
   }
 
-  // TicketScanner (Người Soát Vé)
+  // Admin (Phòng CTSV) — 3 distinct functional groups
   return [
     {
-      key: 'scanner-desk',
-      to: '/scanner',
-      label: 'Trạm Soát Vé QR',
-      mobileLabel: 'Soát vé',
-      icon: ScanLine,
-      match: (p) => p === '/scanner',
+      key: 'admin-ops',
+      title: 'Điều hành Sự kiện',
+      items: [
+        {
+          key: 'admin-dashboard',
+          to: '/admin',
+          label: 'Tổng quan toàn trường',
+          icon: Home,
+          match: (p) => p === '/admin',
+        },
+        {
+          key: 'admin-events',
+          to: '/admin/events',
+          label: 'Quản lý & Phân công SK',
+          icon: CalendarDays,
+          match: (p) => p.startsWith('/admin/events'),
+        },
+        {
+          key: 'admin-approvals',
+          to: '/admin/approvals',
+          label: 'Phê duyệt đề xuất',
+          icon: CheckSquare,
+          match: (p) => p.startsWith('/admin/approvals'),
+        },
+        {
+          key: 'admin-appeals',
+          to: '/admin/appeals',
+          label: 'Duyệt đơn xin vắng',
+          icon: FileText,
+          match: (p) => p.startsWith('/admin/appeals'),
+        },
+      ],
     },
     {
-      key: 'scanner-events',
-      to: '/scanner/events',
-      label: 'Sự kiện được phân công',
-      mobileLabel: 'Sự kiện',
-      icon: CalendarDays,
-      match: (p) => p.startsWith('/scanner/events'),
+      key: 'admin-system',
+      title: 'Quản trị Hệ thống',
+      items: [
+        {
+          key: 'admin-master-data',
+          to: '/admin/master-data',
+          label: 'Danh mục & Học kỳ',
+          icon: Layers,
+          match: (p) => p.startsWith('/admin/master-data'),
+        },
+        {
+          key: 'admin-users',
+          to: '/admin/users',
+          label: 'Tài khoản & Phân quyền',
+          icon: Users,
+          match: (p) => p.startsWith('/admin/users'),
+        },
+      ],
     },
     {
-      key: 'scanner-portal',
-      to: '/events',
-      label: 'Cổng sự kiện DNU',
-      mobileLabel: 'Cổng SK',
-      icon: Monitor,
-      match: (p) => p.startsWith('/events') || p.startsWith('/faculties'),
-    },
-    {
-      key: 'scanner-profile',
-      to: '/scanner/profile',
-      label: 'Hồ sơ cá nhân',
-      mobileLabel: 'Hồ sơ',
-      icon: User,
-      match: (p) => p.startsWith('/scanner/profile'),
+      key: 'admin-tools',
+      title: 'Công cụ & Giám sát',
+      items: [
+        {
+          key: 'admin-scan',
+          to: '/admin/scan-ticket',
+          label: 'Giám sát Trạm Soát vé',
+          icon: QrCode,
+          match: (p) => p.startsWith('/admin/scan-ticket'),
+        },
+        {
+          key: 'portal-events',
+          to: '/events',
+          label: 'Xem cổng Sinh viên',
+          icon: Monitor,
+          match: (p) => p.startsWith('/events') || p.startsWith('/faculties'),
+        },
+        {
+          key: 'hangfire',
+          to: '/hangfire',
+          label: 'Hangfire Jobs',
+          icon: BarChart2,
+          external: true,
+        },
+      ],
     },
   ];
 }
 
 function resolvePageHeading(
   pathname: string,
-  searchParams: URLSearchParams,
   portalRole: UserRole,
   navItems: NavMenuItem[]
 ): { title: string; icon: typeof Home } {
   if (pathname === '/events') {
-    if (portalRole === 'Student') {
-      return searchParams.get('view') === 'explore'
-        ? { title: 'Khám phá sự kiện', icon: CalendarDays }
-        : { title: 'Trang chủ', icon: Home };
-    }
-    return { title: 'Cổng sự kiện DNU', icon: Home };
+    return portalRole === 'Student'
+      ? { title: 'Khám phá sự kiện', icon: CalendarDays }
+      : { title: 'Xem cổng Sinh viên', icon: Monitor };
   }
   if (pathname.startsWith('/events/')) {
     return { title: 'Chi tiết sự kiện', icon: CalendarDays };
@@ -326,21 +321,24 @@ function resolvePageHeading(
   if (pathname.startsWith('/faculties/')) {
     return { title: 'Hồ sơ Khoa / Đơn vị', icon: Building2 };
   }
+  if (pathname.endsWith('/profile')) {
+    return { title: 'Hồ sơ cá nhân', icon: User };
+  }
   if (pathname.endsWith('/live-qr')) {
-    return { title: 'Chiếu QR động 30s', icon: QrCode };
+    return { title: 'Chiếu QR Hội trường', icon: QrCode };
   }
   if (pathname.endsWith('/registrations') && !pathname.startsWith('/student/')) {
     return { title: 'Danh sách tham dự & Khảo sát', icon: Users };
   }
 
-  const matched = navItems.find((item) => !item.external && item.match?.(pathname, searchParams));
+  const matched = navItems.find((item) => !item.external && item.match?.(pathname));
   if (matched) {
     return { title: matched.label, icon: matched.icon };
   }
 
   return {
-    title: portalRole === 'Student' ? 'Trang chủ' : 'DNU UniEvent',
-    icon: Home,
+    title: portalRole === 'Student' ? 'Khám phá sự kiện' : 'DNU UniEvent',
+    icon: CalendarDays,
   };
 }
 
@@ -393,11 +391,17 @@ export function DnuPortalShell() {
   const profilePath = getRoleProfilePath(portalRole);
   const roleSubtitle = getRoleSubtitle(user, portalRole);
 
-  const navItems = useMemo(() => buildNavItems(portalRole), [portalRole]);
+  const navSections = useMemo(() => buildNavSections(portalRole), [portalRole]);
+  const flatNavItems = useMemo(() => navSections.flatMap((sec) => sec.items), [navSections]);
   const pageHeading = useMemo(
-    () => resolvePageHeading(location.pathname, searchParams, portalRole, navItems),
-    [location.pathname, searchParams, portalRole, navItems]
+    () => resolvePageHeading(location.pathname, portalRole, flatNavItems),
+    [location.pathname, portalRole, flatNavItems]
   );
+
+  // Only show Quick Event Search on Event/Faculty Portal routes or Student pages without a local search bar
+  const isEventPortalRoute =
+    location.pathname.startsWith('/events') || location.pathname.startsWith('/faculties');
+  const showTopSearch = !isScanner && (isEventPortalRoute || isStudent);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -476,14 +480,10 @@ export function DnuPortalShell() {
 
   const PageIcon = pageHeading.icon;
 
-  // Compact bottom navigation for mobile-first Student & TicketScanner workflows
-  const mobileBottomNav = isStudent
-    ? navItems.filter((item) =>
-        ['home', 'registrations', 'checkin', 'drl', 'certificates', 'profile'].includes(item.key)
-      )
-    : isScanner
-      ? navItems
-      : [];
+  // Compact mobile bottom navigation: 5 tabs for Student, 2 tabs for TicketScanner (clean >=44px touch targets)
+  const mobileBottomNav = isStudent || isScanner ? flatNavItems : [];
+
+  const isProfileActive = location.pathname.endsWith('/profile');
 
   const sidebarContent = (
     <div className="flex h-full flex-col">
@@ -511,9 +511,9 @@ export function DnuPortalShell() {
         </button>
       </div>
 
-      {/* Vertical Role Navigation */}
+      {/* Grouped Vertical Role Navigation */}
       <nav
-        className="flex-1 space-y-1 overflow-y-auto px-3 py-2"
+        className="flex-1 space-y-4 overflow-y-auto px-3 py-2"
         aria-label={
           portalRole === 'Admin'
             ? 'Điều hướng quản trị Phòng CTSV'
@@ -524,60 +524,89 @@ export function DnuPortalShell() {
                 : 'Điều hướng sinh viên'
         }
       >
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          if (item.external) {
-            return (
-              <a
-                key={item.key}
-                href={item.to}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[14px] font-medium text-[#3F3832] transition-colors hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#211E1B] dark:hover:text-[#FAF6F3]"
-              >
-                <Icon
-                  className="h-[18px] w-[18px] shrink-0 text-[#5C534D] dark:text-[#9C9289]"
-                  aria-hidden="true"
-                />
-                <span className="truncate">{item.label}</span>
-              </a>
-            );
-          }
+        {navSections.map((section, sectionIndex) => (
+          <div
+            key={section.key}
+            className={cn(
+              sectionIndex > 0 && 'border-t border-[#EFEAE4]/80 pt-3 dark:border-[#26221F]'
+            )}
+          >
+            {section.title && (
+              <p className="mb-1.5 px-3.5 text-[11px] font-semibold tracking-wide text-[#8A8078] dark:text-[#8E847C]">
+                {section.title}
+              </p>
+            )}
 
-          const isActive = Boolean(item.match?.(location.pathname, searchParams));
+            <div className="space-y-0.5">
+              {section.items.map((item) => {
+                const Icon = item.icon;
+                if (item.external) {
+                  return (
+                    <a
+                      key={item.key}
+                      href={item.to}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-[14px] font-medium text-[#3F3832] transition-colors hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#211E1B] dark:hover:text-[#FAF6F3]"
+                    >
+                      <span className="flex min-w-0 items-center gap-3">
+                        <Icon
+                          className="h-[18px] w-[18px] shrink-0 text-[#5C534D] dark:text-[#9C9289]"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      <ExternalLink
+                        className="h-3.5 w-3.5 shrink-0 text-[#8A8078] dark:text-[#8E847C]"
+                        aria-hidden="true"
+                      />
+                    </a>
+                  );
+                }
 
-          return (
-            <Link
-              key={item.key}
-              to={item.to}
-              aria-current={isActive ? 'page' : undefined}
-              className={cn(
-                'flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[14px] transition-colors',
-                isActive
-                  ? 'bg-[#FDEEE3] font-semibold text-[#E05A10] dark:bg-[#F36F21]/[0.16] dark:text-[#FF944D]'
-                  : 'font-medium text-[#3F3832] hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#211E1B] dark:hover:text-[#FAF6F3]'
-              )}
-            >
-              <Icon
-                className={cn(
-                  'h-[18px] w-[18px] shrink-0',
-                  isActive
-                    ? 'text-[#E05A10] dark:text-[#FF944D]'
-                    : 'text-[#5C534D] dark:text-[#9C9289]'
-                )}
-                aria-hidden="true"
-              />
-              <span className="truncate">{item.label}</span>
-            </Link>
-          );
-        })}
+                const isActive = Boolean(item.match?.(location.pathname));
+
+                return (
+                  <Link
+                    key={item.key}
+                    to={item.to}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={cn(
+                      'flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[14px] transition-colors',
+                      isActive
+                        ? 'bg-[#FDEEE3] font-semibold text-[#E05A10] dark:bg-[#F36F21]/[0.16] dark:text-[#FF944D]'
+                        : 'font-medium text-[#3F3832] hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#211E1B] dark:hover:text-[#FAF6F3]'
+                    )}
+                  >
+                    <Icon
+                      className={cn(
+                        'h-[18px] w-[18px] shrink-0',
+                        isActive
+                          ? 'text-[#E05A10] dark:text-[#FF944D]'
+                          : 'text-[#5C534D] dark:text-[#9C9289]'
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </nav>
 
       {/* Bottom Profile Card + Separate Logout Button */}
-      <div className="shrink-0 space-y-2.5 p-3.5">
+      <div className="shrink-0 space-y-2.5 border-t border-[#EFEAE4]/80 p-3.5 dark:border-[#26221F]">
         <Link
           to={profilePath}
-          className="block rounded-2xl border border-[#EFEAE4]/80 bg-[#F7F4F0] p-3 transition-colors hover:bg-[#F1ECE6] dark:border-[#2B2623] dark:bg-[#211E1B] dark:hover:bg-[#282420]"
+          aria-current={isProfileActive ? 'page' : undefined}
+          className={cn(
+            'block rounded-2xl border p-3 transition-colors',
+            isProfileActive
+              ? 'border-[#F36F21]/40 bg-[#FFF5EE] dark:border-[#F36F21]/40 dark:bg-[#F36F21]/14'
+              : 'border-[#EFEAE4]/80 bg-[#F7F4F0] hover:bg-[#F1ECE6] dark:border-[#2B2623] dark:bg-[#211E1B] dark:hover:bg-[#282420]'
+          )}
         >
           <div className="flex items-center gap-2.5">
             <UserAvatar user={user} sizeClass="h-9 w-9" />
@@ -622,11 +651,11 @@ export function DnuPortalShell() {
     <div
       className={cn(
         'flex min-h-screen bg-[#FAF7F4] text-[#181512] transition-colors dark:bg-[#11100E] dark:text-[#FAF6F3]',
-        mobileBottomNav.length > 0 && 'pb-16 lg:pb-0'
+        mobileBottomNav.length > 0 && 'pb-[72px] lg:pb-0'
       )}
     >
       {/* Desktop Fixed Left Sidebar */}
-      <aside className="hidden w-[252px] shrink-0 border-r border-[#EFEAE4] bg-white dark:border-[#26221F] dark:bg-[#161412] lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
+      <aside className="hidden w-[256px] shrink-0 border-r border-[#EFEAE4] bg-white dark:border-[#26221F] dark:bg-[#161412] lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
         {sidebarContent}
       </aside>
 
@@ -641,7 +670,7 @@ export function DnuPortalShell() {
             aria-modal="true"
             aria-label="Thanh điều hướng"
             onClick={(e) => e.stopPropagation()}
-            className="flex h-full w-[268px] max-w-[82vw] flex-col border-r border-[#EFEAE4] bg-white shadow-2xl dark:border-[#26221F] dark:bg-[#161412]"
+            className="flex h-full w-[272px] max-w-[82vw] flex-col border-r border-[#EFEAE4] bg-white shadow-2xl dark:border-[#26221F] dark:bg-[#161412]"
           >
             {sidebarContent}
           </aside>
@@ -659,7 +688,7 @@ export function DnuPortalShell() {
               onClick={() => setDrawerOpen(true)}
               aria-label="Mở menu điều hướng"
               aria-expanded={drawerOpen}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#EFEAE4] bg-[#FAF7F4] text-[#3F3832] transition-colors hover:bg-[#FDEEE3] hover:text-[#E05A10] dark:border-[#2B2623] dark:bg-[#211E1B] dark:text-[#C7BEB6] lg:hidden"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#EFEAE4] bg-[#FAF7F4] text-[#3F3832] transition-colors hover:bg-[#FDEEE3] hover:text-[#E05A10] dark:border-[#2B2623] dark:bg-[#211E1B] dark:text-[#C7BEB6] lg:hidden"
             >
               <Menu className="h-5 w-5" aria-hidden="true" />
             </button>
@@ -675,22 +704,24 @@ export function DnuPortalShell() {
             </div>
           </div>
 
-          {/* Right: Quick Search Pill + Theme Toggle + Bell + User Cluster */}
+          {/* Right: Contextual Event Search + Theme Toggle + Bell + User Cluster */}
           <div className="flex items-center gap-2.5">
-            <form onSubmit={handleTopSearchSubmit} className="relative hidden md:block">
-              <Search
-                aria-hidden="true"
-                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8A8078] dark:text-[#8E847C]"
-              />
-              <input
-                type="search"
-                value={topSearch}
-                onChange={(e) => handleTopSearchChange(e.target.value)}
-                placeholder="Tìm kiếm sự kiện, khoa, hoạt động..."
-                aria-label="Tìm kiếm nhanh sự kiện, khoa, hoạt động"
-                className="h-9 w-64 rounded-full border border-[#EFEAE4] bg-[#FAF7F4] pl-9 pr-4 text-xs text-[#181512] placeholder:text-[#8A8078] transition-colors focus:border-[#F36F21] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#F36F21]/15 dark:border-[#2B2623] dark:bg-[#1B1917] dark:text-[#FAF6F3] dark:placeholder:text-[#8E847C] dark:focus:border-[#F36F21] dark:focus:bg-[#211E1B] lg:w-80"
-              />
-            </form>
+            {showTopSearch && (
+              <form onSubmit={handleTopSearchSubmit} className="relative hidden md:block">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8A8078] dark:text-[#8E847C]"
+                />
+                <input
+                  type="search"
+                  value={topSearch}
+                  onChange={(e) => handleTopSearchChange(e.target.value)}
+                  placeholder="Tìm kiếm sự kiện, khoa, hoạt động..."
+                  aria-label="Tìm kiếm nhanh sự kiện, khoa, hoạt động"
+                  className="h-9 w-64 rounded-full border border-[#EFEAE4] bg-[#FAF7F4] pl-9 pr-4 text-xs text-[#181512] placeholder:text-[#8A8078] transition-colors focus:border-[#F36F21] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#F36F21]/15 dark:border-[#2B2623] dark:bg-[#1B1917] dark:text-[#FAF6F3] dark:placeholder:text-[#8E847C] dark:focus:border-[#F36F21] dark:focus:bg-[#211E1B] lg:w-80"
+                />
+              </form>
+            )}
 
             <ThemeToggle />
             <NotificationBell />
@@ -776,31 +807,35 @@ export function DnuPortalShell() {
         </footer>
       </div>
 
-      {/* Compact Mobile Bottom Navigation (Student & TicketScanner) */}
+      {/* Compact Mobile Bottom Navigation (5 tabs for Student, 2 tabs for TicketScanner) */}
       {mobileBottomNav.length > 0 && (
         <nav
           aria-label="Điều hướng di động"
           className={cn(
             'fixed inset-x-0 bottom-0 z-40 grid border-t border-[#EFEAE4] bg-white/95 backdrop-blur-md dark:border-[#26221F] dark:bg-[#161412]/95 lg:hidden',
-            mobileBottomNav.length === 4 ? 'grid-cols-4' : 'grid-cols-6'
+            mobileBottomNav.length === 2
+              ? 'grid-cols-2'
+              : mobileBottomNav.length === 4
+                ? 'grid-cols-4'
+                : 'grid-cols-5'
           )}
         >
           {mobileBottomNav.map((item) => {
             const Icon = item.icon;
-            const isActive = Boolean(item.match?.(location.pathname, searchParams));
+            const isActive = Boolean(item.match?.(location.pathname));
             return (
               <Link
                 key={item.key}
                 to={item.to}
                 aria-current={isActive ? 'page' : undefined}
                 className={cn(
-                  'flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium transition-colors',
+                  'flex min-h-[54px] flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] font-medium transition-colors',
                   isActive
                     ? 'font-bold text-[#E05A10] dark:text-[#FF944D]'
                     : 'text-[#7A7068] dark:text-[#9C9289]'
                 )}
               >
-                <Icon className="h-4 w-4" aria-hidden="true" />
+                <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
                 <span className="truncate">{item.mobileLabel ?? item.label}</span>
               </Link>
             );

@@ -11,7 +11,7 @@ import {
   LayoutGrid,
   List,
   MapPin,
-  Plus,
+  Monitor,
   QrCode,
   Search,
   Star,
@@ -79,8 +79,8 @@ export function EventListPage() {
   const isAdmin = role === 'Admin';
   const isEventManager = role === 'EventManager';
   const isScanner = role === 'TicketScanner';
-  const canCreateEvents = isAdmin || isEventManager;
-  const createEventUrl = isAdmin ? '/admin/events?create=1' : '/manager/events?create=1';
+  const isStaffManager = isAdmin || isEventManager;
+  const manageEventsUrl = isAdmin ? '/admin/events' : '/manager/events';
 
   const [events, setEvents] = useState<EventSummary[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -116,16 +116,6 @@ export function EventListPage() {
     setSearch(urlSearchQuery);
     setPage(1);
   }, [urlSearchQuery]);
-
-  const viewParam = searchParams.get('view');
-  useEffect(() => {
-    if (viewParam === 'explore') {
-      const target = document.getElementById('explore-events');
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    }
-  }, [viewParam]);
 
   useEffect(() => {
     if (!datePopoverOpen) return;
@@ -380,6 +370,25 @@ export function EventListPage() {
 
   return (
     <div className="space-y-6">
+      {/* Staff Context Banner when Admin / EventManager previews the Student Event Portal */}
+      {isStaffManager && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#FAD4B8] bg-[#FFF5EE] px-4 py-3 text-xs dark:border-[#F36F21]/30 dark:bg-[#F36F21]/12">
+          <span className="inline-flex items-center gap-2 font-medium text-[#93360C] dark:text-[#FFD0AD]">
+            <Monitor className="h-4 w-4 shrink-0 text-[#F36F21]" aria-hidden="true" />
+            <span>
+              Bạn đang xem giao diện <strong>Cổng Sinh viên</strong> (chế độ xem trước các sự kiện đã công khai).
+            </span>
+          </span>
+          <Link
+            to={manageEventsUrl}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#F36F21]/40 bg-white px-3.5 py-1.5 text-xs font-bold text-[#E05A10] transition-colors hover:bg-[#FDEEE3] dark:border-[#F36F21]/40 dark:bg-[#1B1917] dark:text-[#FF944D] dark:hover:bg-[#272320]"
+          >
+            <span>Quản lý sự kiện</span>
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
+        </div>
+      )}
+
       {/* 1. Role Greeting Block */}
       <div className="flex items-start gap-3">
         <span
@@ -528,16 +537,6 @@ export function EventListPage() {
               Khám phá sự kiện
             </h2>
           </div>
-
-          {canCreateEvents && (
-            <Link
-              to={createEventUrl}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#F36F21] px-4 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#E05A10]"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>Tạo sự kiện</span>
-            </Link>
-          )}
         </div>
 
         {/* Single-Row Flat Filter Toolbar */}

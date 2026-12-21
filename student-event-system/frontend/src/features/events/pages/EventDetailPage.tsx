@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
+  ArrowLeft,
   Building2,
   Calendar,
   CalendarPlus,
+  ChevronDown,
   Crosshair,
   ExternalLink,
   MapPin,
@@ -41,8 +43,28 @@ export function EventDetailPage() {
   const [submitting, setSubmitting] = useState(false);
   const [ticketModalOpen, setTicketModalOpen] = useState(false);
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
+  const [calendarMenuOpen, setCalendarMenuOpen] = useState(false);
+  const calendarMenuRef = useRef<HTMLDivElement>(null);
   const [realStudentPos, setRealStudentPos] = useState<StudentMapPosition | null>(null);
   const [locatingStudent, setLocatingStudent] = useState(false);
+
+  useEffect(() => {
+    if (!calendarMenuOpen) return;
+    function handleOutside(e: MouseEvent) {
+      if (calendarMenuRef.current && !calendarMenuRef.current.contains(e.target as Node)) {
+        setCalendarMenuOpen(false);
+      }
+    }
+    function handleEsc(e: KeyboardEvent) {
+      if (e.key === 'Escape') setCalendarMenuOpen(false);
+    }
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [calendarMenuOpen]);
 
   const loadDetail = useCallback(async () => {
     if (!id) return;
@@ -150,6 +172,8 @@ export function EventDetailPage() {
   const isRegisteredActive = myStatus === 'Confirmed' || myStatus === 'Waitlisted';
   const hasGpsCoords = event.latitude != null && event.longitude != null;
   const isStaff = user?.role === 'Admin' || user?.role === 'EventManager';
+  const staffPrefix = user?.role === 'Admin' ? '/admin' : '/manager';
+  const canProjectLiveQr = event.status === 'Approved' || event.status === 'Completed';
 
   return (
     <div className="space-y-6">
@@ -190,33 +214,95 @@ export function EventDetailPage() {
           </p>
 
           <div className="grid grid-cols-1 gap-3 rounded-xl bg-[#F7F4F0] p-4 text-sm dark:bg-[#211E1B] sm:grid-cols-2">
-            <div className="flex items-center gap-2 text-[#3F3832] dark:text-[#E4DDD7]">
-              <Calendar className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" />
-              <span>
-                {formatDateTime(event.startTime)} — {formatDateTime(event.endTime)}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[#3F3832] dark:text-[#E4DDD7] sm:col-span-2">
+              <div className="flex items-center gap-2">
+                <Calendar className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" aria-hidden="true" />
+                <span>
+                  {formatDateTime(event.startTime)} — {formatDateTime(event.endTime)}
+                </span>
+              </div>
+
+              {/* Compact "Lưu vào lịch ▾" dropdown right beside the schedule info */}
+              <div ref={calendarMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setCalendarMenuOpen((prev) => !prev)}
+                  aria-expanded={calendarMenuOpen}
+                  aria-haspopup="menu"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E2DAD1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#3F3832] transition-colors hover:border-[#F36F21]/50 hover:text-[#E05A10] dark:border-[#38322D] dark:bg-[#1B1917] dark:text-[#E4DDD7] dark:hover:border-[#F36F21]/40 dark:hover:text-[#FF944D]"
+                >
+                  <CalendarPlus className="h-3.5 w-3.5 text-[#F36F21]" aria-hidden="true" />
+                  <span>Lưu vào lịch</span>
+                  <ChevronDown className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
+                </button>
+
+                {calendarMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-9 z-30 w-52 rounded-2xl border border-[#EFEAE4] bg-white p-1.5 shadow-xl dark:border-[#2B2623] dark:bg-[#1B1917]"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setCalendarMenuOpen(false);
+                        downloadEventIcs({
+                          id: event.id,
+                          title: event.title,
+                          description: event.description,
+                          location: event.locationName,
+                          startTime: event.startTime,
+                          endTime: event.endTime,
+                        });
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#3F3832] transition-colors hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C] dark:hover:text-[#FAF6F3]"
+                    >
+                      <CalendarPlus className="h-3.5 w-3.5 text-[#F36F21]" aria-hidden="true" />
+                      Tải file lịch (.ics)
+                    </button>
+                    <a
+                      href={buildGoogleCalendarUrl({
+                        id: event.id,
+                        title: event.title,
+                        description: event.description,
+                        location: event.locationName,
+                        startTime: event.startTime,
+                        endTime: event.endTime,
+                      })}
+                      target="_blank"
+                      rel="noreferrer"
+                      role="menuitem"
+                      onClick={() => setCalendarMenuOpen(false)}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#3F3832] transition-colors hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C] dark:hover:text-[#FAF6F3]"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5 text-[#F36F21]" aria-hidden="true" />
+                      Thêm vào Google Calendar
+                    </a>
+                  </div>
+                )}
+              </div>
             </div>
             <div className="flex items-center gap-2 text-[#3F3832] dark:text-[#E4DDD7]">
-              <MapPin className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" />
+              <MapPin className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" aria-hidden="true" />
               <span>
                 {event.locationName} (bán kính GPS: {event.checkInRadiusMeters}m)
               </span>
             </div>
             <div className="flex items-center gap-2 text-[#3F3832] dark:text-[#E4DDD7]">
-              <Users className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" />
+              <Users className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" aria-hidden="true" />
               <span>
                 Đã đăng ký: <strong>{event.registeredCount}/{event.maxCapacity}</strong>{' '}
                 ({isFull ? 'Đã đầy' : `Còn ${event.availableSlots} chỗ`})
               </span>
             </div>
             <div className="flex items-center gap-2 text-[#3F3832] dark:text-[#E4DDD7]">
-              <UserCheck className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" />
+              <UserCheck className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" aria-hidden="true" />
               <span>
                 Chủ nhiệm Sự kiện: <strong>{event.managerName}</strong>
               </span>
             </div>
-            <div className="flex items-center gap-2 text-[#3F3832] dark:text-[#E4DDD7] sm:col-span-2">
-              <ShieldAlert className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" />
+            <div className="flex items-center gap-2 text-[#3F3832] dark:text-[#E4DDD7]">
+              <ShieldAlert className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" aria-hidden="true" />
               <span>Hạn đăng ký: {formatDateTime(event.registrationDeadline)}</span>
             </div>
           </div>
@@ -285,48 +371,10 @@ export function EventDetailPage() {
             </div>
           )}
 
-          {/* Add to Calendar */}
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                downloadEventIcs({
-                  id: event.id,
-                  title: event.title,
-                  description: event.description,
-                  location: event.locationName,
-                  startTime: event.startTime,
-                  endTime: event.endTime,
-                })
-              }
-            >
-              <CalendarPlus className="h-4 w-4 text-brand-600 dark:text-brand-400" />
-              Thêm vào Lịch (.ics)
-            </Button>
-            <a
-              href={buildGoogleCalendarUrl({
-                id: event.id,
-                title: event.title,
-                description: event.description,
-                location: event.locationName,
-                startTime: event.startTime,
-                endTime: event.endTime,
-              })}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2DAD1] bg-white px-3 py-1.5 text-xs font-semibold text-[#3F3832] hover:bg-[#FAF7F4] dark:border-[#38322D] dark:bg-[#211E1B] dark:text-[#E4DDD7] dark:hover:bg-[#2A2622]"
-            >
-              <ExternalLink className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400" />
-              Google Calendar
-            </a>
-          </div>
-
-          {/* Unified Student Registration Controls */}
+          {/* Unified Student Primary Action Bar */}
           {(!user || user.role === 'Student') && event.status === 'Approved' && (
-            <div className="space-y-3 border-t border-[#EFEAE4] pt-4 dark:border-[#2B2623]">
-              <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EFEAE4] pt-4 dark:border-[#2B2623]">
+              <div className="flex flex-wrap items-center gap-2.5">
                 {!myStatus && (
                   <Button onClick={() => void handleRegister()} disabled={submitting} size="lg">
                     {submitting
@@ -338,44 +386,88 @@ export function EventDetailPage() {
                 )}
 
                 {myStatus === 'Confirmed' && event.currentUserTicketCode && (
-                  <Button onClick={() => setTicketModalOpen(true)} size="lg">
-                    <QrCode className="h-4 w-4" />
-                    Xem vé QR
-                  </Button>
+                  <>
+                    <Button onClick={() => setTicketModalOpen(true)} size="lg">
+                      <QrCode className="h-4 w-4" aria-hidden="true" />
+                      Xem vé QR
+                    </Button>
+                    <Link to={`/student/checkin?eventId=${event.id}`}>
+                      <Button variant="outline" size="lg">
+                        <ScanLine className="h-4 w-4 text-[#F36F21]" aria-hidden="true" />
+                        Quét QR màn chiếu
+                      </Button>
+                    </Link>
+                  </>
                 )}
 
                 {isRegisteredActive && (
                   <Button
-                    variant="danger"
+                    variant="outline"
                     onClick={() => setCancelConfirmOpen(true)}
                     disabled={submitting}
                     size="lg"
+                    className="border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:border-rose-500/40 dark:text-rose-400 dark:hover:bg-rose-950/40"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
                     Hủy đăng ký
                   </Button>
                 )}
-
-                <Button variant="outline" size="lg" onClick={() => navigate('/events')}>
-                  Quay lại
-                </Button>
               </div>
+
+              <Button variant="outline" size="lg" onClick={() => navigate('/events')}>
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                Quay lại
+              </Button>
             </div>
           )}
 
+          {/* Role-Specific Action Bar for Admin, EventManager, and TicketScanner */}
           {user && user.role !== 'Student' && (
-            <div className="flex flex-wrap gap-2 border-t border-[#EFEAE4] pt-4 dark:border-[#2B2623]">
-              {user.role === 'TicketScanner' && (
-                <Link to={`/scanner?eventId=${event.id}`}>
-                  <Button size="lg">
-                    <ScanLine className="h-4 w-4" />
-                    Mở Trạm Soát Vé cho sự kiện này
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EFEAE4] pt-4 dark:border-[#2B2623]">
+              <div className="flex flex-wrap items-center gap-2.5">
+                {isStaff && canProjectLiveQr && (
+                  <Link to={`${staffPrefix}/events/${event.id}/live-qr`}>
+                    <Button size="lg">
+                      <QrCode className="h-4 w-4" aria-hidden="true" />
+                      Chiếu QR Hội trường
+                    </Button>
+                  </Link>
+                )}
+
+                {isStaff && (
+                  <Link to={`${staffPrefix}/events/${event.id}/registrations`}>
+                    <Button variant="outline" size="lg">
+                      <Users className="h-4 w-4" aria-hidden="true" />
+                      Danh sách tham dự
+                    </Button>
+                  </Link>
+                )}
+
+                {user.role === 'TicketScanner' && (
+                  <Link to={`/scanner?eventId=${event.id}`}>
+                    <Button size="lg">
+                      <ScanLine className="h-4 w-4" aria-hidden="true" />
+                      Mở Trạm Soát Vé cho sự kiện này
+                    </Button>
+                  </Link>
+                )}
+              </div>
+
+              {isStaff ? (
+                <Link to={`${staffPrefix}/events`}>
+                  <Button variant="outline" size="lg">
+                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                    Quay lại Quản lý sự kiện
+                  </Button>
+                </Link>
+              ) : (
+                <Link to="/scanner/events">
+                  <Button variant="outline" size="lg">
+                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                    Quay lại Lịch trực
                   </Button>
                 </Link>
               )}
-              <Button variant="outline" size="lg" onClick={() => navigate('/events')}>
-                Quay lại Cổng sự kiện
-              </Button>
             </div>
           )}
         </div>
@@ -385,6 +477,7 @@ export function EventDetailPage() {
         <TicketQrModal
           open={ticketModalOpen}
           onClose={() => setTicketModalOpen(false)}
+          eventId={event.id}
           eventTitle={event.title}
           ticketCode={event.currentUserTicketCode}
           eventStartTime={event.startTime}

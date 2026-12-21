@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Clock,
   Crown,
+  Lock,
   Mail,
   Phone,
   Radio,
@@ -233,10 +234,19 @@ export function TicketScannerDeskPage() {
 
   function handleManualSubmit(e: FormEvent) {
     e.preventDefault();
-    void handleInspect(queryInput, true);
+    void handleInspect(queryInput, false);
   }
 
   const selectedEvent = events.find((e) => e.id === selectedEventId);
+  const isCheckOutAllowed = Boolean(selectedEvent?.requireCheckOut);
+
+  // Automatically lock Gate Mode to CheckIn when the selected event does not require Check-out
+  useEffect(() => {
+    if (selectedEvent && !selectedEvent.requireCheckOut && checkType !== 'CheckIn') {
+      setCheckType('CheckIn');
+    }
+  }, [selectedEvent, checkType]);
+
   const verdictMeta = inspection ? VERDICT_META[inspection.verdict] : null;
   const VerdictIcon = verdictMeta?.icon ?? CheckCircle2;
 
@@ -288,7 +298,7 @@ export function TicketScannerDeskPage() {
 
       {/* Event Selector & Gate Mode Bar */}
       <Card className="space-y-4 p-4">
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:items-end">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:items-start">
           <div className="lg:col-span-5">
             <label
               htmlFor="scanner-event-select"
@@ -335,23 +345,40 @@ export function TicketScannerDeskPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setCheckType('CheckOut')}
+                disabled={!isCheckOutAllowed}
+                title={
+                  isCheckOutAllowed
+                    ? 'Chuyển sang chế độ xác nhận Check-out cuối giờ'
+                    : 'Sự kiện này chỉ yêu cầu Check-in đầu giờ'
+                }
+                onClick={() => {
+                  if (isCheckOutAllowed) setCheckType('CheckOut');
+                }}
                 className={cn(
-                  'cursor-pointer rounded-lg py-1.5 text-xs font-bold transition-colors',
-                  checkType === 'CheckOut'
-                    ? 'bg-amber-500 text-white shadow-sm'
-                    : 'text-[#5C534D] hover:text-[#181512] dark:text-[#C7BEB6]'
+                  'inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-bold transition-colors',
+                  !isCheckOutAllowed
+                    ? 'cursor-not-allowed text-[#A89E96] opacity-60 dark:text-[#6B615A]'
+                    : checkType === 'CheckOut'
+                      ? 'cursor-pointer bg-amber-500 text-white shadow-sm'
+                      : 'cursor-pointer text-[#5C534D] hover:text-[#181512] dark:text-[#C7BEB6]'
                 )}
               >
-                Cổng Ra · Check-out
+                {!isCheckOutAllowed && <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />}
+                <span>Cổng Ra · Check-out</span>
               </button>
             </div>
+            {selectedEvent && !selectedEvent.requireCheckOut && (
+              <p className="mt-1 flex items-center gap-1 text-[11px] text-[#7A7068] dark:text-[#9C9289]">
+                <Lock className="h-3 w-3 shrink-0 text-[#8A8078]" aria-hidden="true" />
+                <span>Sự kiện này chỉ yêu cầu Check-in đầu giờ</span>
+              </p>
+            )}
           </div>
 
-          {/* Inspection vs Auto-Confirm Toggle */}
+          {/* Safe Camera Auto-Confirm Toggle */}
           <div className="lg:col-span-3">
             <span className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">
-              Quy trình quét QR
+              Tự động cho qua cổng khi quét Camera
             </span>
             <button
               type="button"
@@ -359,22 +386,31 @@ export function TicketScannerDeskPage() {
               aria-checked={autoConfirmOnScan}
               onClick={() => setAutoConfirmOnScan((prev) => !prev)}
               className={cn(
-                'flex h-10 w-full cursor-pointer items-center justify-between rounded-xl border px-3 text-xs font-semibold transition-colors',
+                'flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 text-xs font-semibold transition-colors',
                 autoConfirmOnScan
                   ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700/70 dark:bg-emerald-950/40 dark:text-emerald-300'
                   : 'border-[#E2DAD1] bg-white text-[#3F3832] dark:border-[#38322D] dark:bg-[#161412] dark:text-[#D5CCC4]'
               )}
             >
-              <span>{autoConfirmOnScan ? 'Tự động xác nhận' : 'Chỉ kiểm tra vé'}</span>
+              <span className="truncate">
+                {autoConfirmOnScan ? 'Bật · Tự xác nhận' : 'Chỉ kiểm tra vé'}
+              </span>
               <span
                 className={cn(
-                  'inline-flex h-5 w-9 items-center rounded-full p-0.5 transition-colors',
-                  autoConfirmOnScan ? 'bg-emerald-600 justify-end' : 'bg-[#D5CCC4] dark:bg-[#38322D] justify-start'
+                  'inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors',
+                  autoConfirmOnScan
+                    ? 'justify-end bg-emerald-600'
+                    : 'justify-start bg-[#D5CCC4] dark:bg-[#38322D]'
                 )}
               >
                 <span className="h-4 w-4 rounded-full bg-white shadow-sm" />
               </span>
             </button>
+            <p className="mt-1 text-[11px] text-[#7A7068] dark:text-[#9C9289]">
+              {autoConfirmOnScan
+                ? 'Camera quét vé hợp lệ sẽ tự động ghi nhận.'
+                : 'An toàn: đối chiếu thông tin SV trước khi bấm xác nhận.'}
+            </p>
           </div>
         </div>
       </Card>

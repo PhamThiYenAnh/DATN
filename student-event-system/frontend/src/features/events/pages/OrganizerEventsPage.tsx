@@ -6,7 +6,9 @@ import {
   Check,
   Download,
   Edit3,
+  ExternalLink,
   FileText,
+  MoreHorizontal,
   QrCode,
   ScanLine,
   Search,
@@ -113,6 +115,9 @@ export function OrganizerEventsPage() {
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
 
+  // Per-card overflow actions menu
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+
   const [form, setForm] = useState({
     title: '',
     description: '',
@@ -182,11 +187,21 @@ export function OrganizerEventsPage() {
   }, [shouldAutoCreate, loading]);
 
   useEffect(() => {
-    if (!modalOpen && !cancelTarget && !scannerModalEvent) return;
+    if (!modalOpen && !cancelTarget && !scannerModalEvent && !openMenuId) return;
+
+    function handleMouseDown(e: MouseEvent) {
+      if (!openMenuId) return;
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-event-action-menu]')) {
+        setOpenMenuId(null);
+      }
+    }
 
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key !== 'Escape') return;
-      if (cancelTarget && !cancelling) {
+      if (openMenuId) {
+        setOpenMenuId(null);
+      } else if (cancelTarget && !cancelling) {
         setCancelTarget(null);
       } else if (scannerModalEvent && !savingScanners) {
         setScannerModalEvent(null);
@@ -195,9 +210,13 @@ export function OrganizerEventsPage() {
       }
     }
 
+    document.addEventListener('mousedown', handleMouseDown);
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [modalOpen, saving, cancelTarget, cancelling, scannerModalEvent, savingScanners]);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [modalOpen, saving, cancelTarget, cancelling, scannerModalEvent, savingScanners, openMenuId]);
 
   const filteredEvents = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
@@ -533,17 +552,21 @@ export function OrganizerEventsPage() {
       ) : (
         <div className="space-y-3">
           {filteredEvents.map((ev) => {
-            const canSubmit = ev.status === 'Draft' || ev.status === 'Rejected';
-            const canEdit = ev.status !== 'Completed' && ev.status !== 'Cancelled';
-            const canCancel = ev.status !== 'Completed' && ev.status !== 'Cancelled';
-            const canLiveQr = ev.status === 'Approved' || ev.status === 'Completed';
+            const isDraftOrRejected = ev.status === 'Draft' || ev.status === 'Rejected';
+            const isPending = ev.status === 'Pending';
+            const isApproved = ev.status === 'Approved';
+            const isCompleted = ev.status === 'Completed';
+            const isCancelled = ev.status === 'Cancelled';
+            const hasOverflowMenu = !isCancelled;
+            const isMenuOpen = openMenuId === ev.id;
+            const needsScanners = isApproved && ev.assignedScannerCount === 0;
 
             return (
               <Card
                 key={ev.id}
                 className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between"
               >
-                <div className="space-y-1.5">
+                <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge tone={statusTone[ev.status]}>{ev.status}</Badge>
                     <Badge tone="brand">+{ev.drlPoints} ĐRL</Badge>
@@ -560,12 +583,21 @@ export function OrganizerEventsPage() {
                       {ev.maxCapacity} chỗ
                     </span>
                     <span className="inline-flex items-center gap-1 font-semibold text-[#181512] dark:text-[#E4DDD7]">
-                      <UserCheck className="h-3.5 w-3.5 text-[#F36F21]" />
+                      <UserCheck className="h-3.5 w-3.5 text-[#F36F21]" aria-hidden="true" />
                       Chủ nhiệm: {ev.managerName}
                     </span>
-                    <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
-                      <ScanLine className="h-3.5 w-3.5" />
-                      {ev.assignedScannerCount} Người Soát Vé
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1 font-medium',
+                        needsScanners
+                          ? 'font-semibold text-[#D8530A] dark:text-[#FF944D]'
+                          : 'text-emerald-700 dark:text-emerald-400'
+                      )}
+                    >
+                      <ScanLine className="h-3.5 w-3.5" aria-hidden="true" />
+                      {needsScanners
+                        ? 'Chưa gán Người Soát Vé'
+                        : `${ev.assignedScannerCount} Người Soát Vé`}
                     </span>
                   </div>
                   {ev.status === 'Rejected' && ev.rejectionReason && (
@@ -575,73 +607,197 @@ export function OrganizerEventsPage() {
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  {canSubmit && (
-                    <Button
-                      size="sm"
-                      disabled={submittingId === ev.id}
-                      onClick={() => void handleSubmitForApproval(ev)}
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                      {submittingId === ev.id ? 'Đang gửi...' : 'Gửi duyệt'}
-                    </Button>
+                {/* Action Hierarchy: 1 Primary CTA + max 1-2 Secondary + Overflow Menu */}
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {/* Draft / Rejected */}
+                  {isDraftOrRejected && (
+                    <>
+                      <Button
+                        size="sm"
+                        disabled={submittingId === ev.id}
+                        onClick={() => void handleSubmitForApproval(ev)}
+                      >
+                        <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                        {submittingId === ev.id ? 'Đang gửi...' : 'Gửi duyệt'}
+                      </Button>
+                      <Button variant="outline" size="sm" onClick={() => void openEditModal(ev.id)}>
+                        <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Chỉnh sửa
+                      </Button>
+                    </>
                   )}
 
-                  {canEdit && (
-                    <Button variant="outline" size="sm" onClick={() => void openEditModal(ev.id)}>
-                      <Edit3 className="h-3.5 w-3.5" />
-                      Sửa
-                    </Button>
+                  {/* Pending */}
+                  {isPending && (
+                    <>
+                      <Button variant="outline" size="sm" onClick={() => void openEditModal(ev.id)}>
+                        <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Chỉnh sửa đề xuất
+                      </Button>
+                      <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
+                        <Button variant="outline" size="sm">
+                          <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                          Danh sách & Khảo sát
+                        </Button>
+                      </Link>
+                    </>
                   )}
 
-                  {canEdit && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void openScannerAssignModal(ev)}
-                    >
-                      <ScanLine className="h-3.5 w-3.5 text-[#F36F21]" />
-                      Phân công Soát vé
-                    </Button>
+                  {/* Approved */}
+                  {isApproved && (
+                    <>
+                      <Link to={`${routePrefix}/events/${ev.id}/live-qr`}>
+                        <Button size="sm">
+                          <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+                          Chiếu QR Hội trường
+                        </Button>
+                      </Link>
+                      <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
+                        <Button variant="outline" size="sm">
+                          <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                          Danh sách & Điểm danh ({ev.registeredCount})
+                        </Button>
+                      </Link>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void openScannerAssignModal(ev)}
+                        className={cn(
+                          needsScanners &&
+                            'border-[#F36F21]/50 bg-[#FFF5EE] text-[#B84308] hover:bg-[#FDEEE3] dark:border-[#F36F21]/50 dark:bg-[#F36F21]/15 dark:text-[#FF944D] dark:hover:bg-[#F36F21]/25'
+                        )}
+                      >
+                        <ScanLine className="h-3.5 w-3.5 text-[#F36F21]" aria-hidden="true" />
+                        Phân công Soát vé ({ev.assignedScannerCount})
+                      </Button>
+                    </>
                   )}
 
-                  <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
-                    <Button variant="outline" size="sm">
-                      <Users className="h-3.5 w-3.5" />
-                      Tham dự
-                    </Button>
-                  </Link>
+                  {/* Completed */}
+                  {isCompleted && (
+                    <>
+                      <Button size="sm" onClick={() => void handleExportExcel(ev.id, ev.title)}>
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        Xuất Excel ĐRL
+                      </Button>
+                      <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
+                        <Button variant="outline" size="sm">
+                          <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                          Kết quả & Khảo sát
+                        </Button>
+                      </Link>
+                    </>
+                  )}
 
-                  {canLiveQr && (
-                    <Link to={`${routePrefix}/events/${ev.id}/live-qr`}>
-                      <Button size="sm">
-                        <QrCode className="h-3.5 w-3.5" />
-                        Chiếu QR động
+                  {/* Cancelled */}
+                  {isCancelled && (
+                    <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
+                      <Button variant="outline" size="sm">
+                        <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                        Xem lịch sử đăng ký
                       </Button>
                     </Link>
                   )}
 
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void handleExportExcel(ev.id, ev.title)}
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    Excel ĐRL
-                  </Button>
+                  {/* Overflow Menu ("⋯ Thao tác") */}
+                  {hasOverflowMenu && (
+                    <div data-event-action-menu className="relative">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-haspopup="menu"
+                        aria-expanded={isMenuOpen}
+                        aria-label={`Thêm thao tác cho ${ev.title}`}
+                        onClick={() => setOpenMenuId((prev) => (prev === ev.id ? null : ev.id))}
+                        className="px-2.5"
+                      >
+                        <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                        <span className="hidden sm:inline">Thao tác</span>
+                      </Button>
 
-                  {canCancel && (
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      onClick={() => {
-                        setCancelTarget(ev);
-                        setCancelReason('');
-                      }}
-                    >
-                      <Ban className="h-3.5 w-3.5" />
-                      Hủy
-                    </Button>
+                      {isMenuOpen && (
+                        <div
+                          role="menu"
+                          className="absolute right-0 top-10 z-30 w-56 rounded-2xl border border-[#EFEAE4] bg-white p-1.5 shadow-xl dark:border-[#2B2623] dark:bg-[#1B1917]"
+                        >
+                          {isApproved && (
+                            <>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  void openEditModal(ev.id);
+                                }}
+                                className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#3F3832] transition-colors hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C] dark:hover:text-[#FAF6F3]"
+                              >
+                                <Edit3 className="h-3.5 w-3.5 text-[#7A7068]" aria-hidden="true" />
+                                Chỉnh sửa sự kiện
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  void handleExportExcel(ev.id, ev.title);
+                                }}
+                                className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#3F3832] transition-colors hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C] dark:hover:text-[#FAF6F3]"
+                              >
+                                <Download className="h-3.5 w-3.5 text-[#7A7068]" aria-hidden="true" />
+                                Xuất Excel ĐRL
+                              </button>
+                            </>
+                          )}
+
+                          {(isDraftOrRejected || isPending) && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                void openScannerAssignModal(ev);
+                              }}
+                              className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#3F3832] transition-colors hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C] dark:hover:text-[#FAF6F3]"
+                            >
+                              <ScanLine className="h-3.5 w-3.5 text-[#F36F21]" aria-hidden="true" />
+                              Phân công Người soát vé
+                            </button>
+                          )}
+
+                          {(isApproved || isCompleted) && (
+                            <Link
+                              to={`/events/${ev.id}`}
+                              role="menuitem"
+                              onClick={() => setOpenMenuId(null)}
+                              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#3F3832] transition-colors hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C] dark:hover:text-[#FAF6F3]"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5 text-[#7A7068]" aria-hidden="true" />
+                              Xem trên Cổng SV
+                            </Link>
+                          )}
+
+                          {(isDraftOrRejected || isPending || isApproved) && (
+                            <>
+                              <div className="my-1 border-t border-[#EFEAE4] dark:border-[#2B2623]" />
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  setCancelTarget(ev);
+                                  setCancelReason('');
+                                }}
+                                className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                              >
+                                <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                                {isPending ? 'Hủy đề xuất' : 'Hủy sự kiện'}
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               </Card>

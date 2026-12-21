@@ -1,10 +1,12 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   CheckCircle2,
   MapPin,
   QrCode,
   ShieldCheck,
+  Ticket,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -27,6 +29,9 @@ interface ReferenceEventOption {
 }
 
 export function CheckInPage() {
+  const [searchParams] = useSearchParams();
+  const initialEventId = searchParams.get('eventId') ?? '';
+
   const [qrToken, setQrToken] = useState('');
   const [coords, setCoords] = useState<{ lat: number; lng: number; accuracy?: number } | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
@@ -36,8 +41,14 @@ export function CheckInPage() {
 
   // Reference event for visual GPS map verification
   const [refOptions, setRefOptions] = useState<ReferenceEventOption[]>([]);
-  const [selectedEventId, setSelectedEventId] = useState<string>('');
+  const [selectedEventId, setSelectedEventId] = useState<string>(initialEventId);
   const [selectedEventDetail, setSelectedEventDetail] = useState<EventDetail | null>(null);
+
+  useEffect(() => {
+    if (initialEventId) {
+      setSelectedEventId(initialEventId);
+    }
+  }, [initialEventId]);
 
   useEffect(() => {
     let active = true;
@@ -72,15 +83,17 @@ export function CheckInPage() {
 
       const list = Array.from(optionMap.values());
       setRefOptions(list);
-      if (list.length > 0 && !selectedEventId) {
-        setSelectedEventId(list[0].id);
+      if (initialEventId && optionMap.has(initialEventId)) {
+        setSelectedEventId(initialEventId);
+      } else if (list.length > 0 && !initialEventId) {
+        setSelectedEventId((prev) => prev || list[0].id);
       }
     });
 
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialEventId]);
 
   useEffect(() => {
     if (!selectedEventId) {
@@ -178,7 +191,25 @@ export function CheckInPage() {
   }
 
   return (
-    <div className="mx-auto grid max-w-5xl grid-cols-1 gap-5 lg:grid-cols-12">
+    <div className="mx-auto max-w-5xl space-y-4">
+      {/* Cross-navigation banner distinguishing Hall QR scan vs Personal Ticket QR */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#EFEAE4] bg-white px-4 py-3 text-xs text-[#3F3832] shadow-card dark:border-[#2B2623] dark:bg-[#1B1917] dark:text-[#D5CCC4]">
+        <div className="flex items-start gap-2.5 sm:items-center">
+          <Ticket className="mt-0.5 h-4 w-4 shrink-0 text-[#F36F21] sm:mt-0" aria-hidden="true" />
+          <p className="leading-relaxed">
+            Trang này dùng để mở Camera <strong>quét mã QR động 30 giây</strong> chiếu trên màn hình hội trường. Nếu cổng sự kiện có Người Soát Vé, hãy mở{' '}
+            <Link
+              to="/student/registrations"
+              className="font-bold text-[#E05A10] underline decoration-[#F36F21]/50 underline-offset-2 hover:text-[#B84308] dark:text-[#FF944D]"
+            >
+              Vé của tôi
+            </Link>{' '}
+            để đưa mã vé cá nhân.
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
       {/* Left: QR Scanner & Check-In Controls */}
       <Card className="space-y-4 lg:col-span-6">
         <div className="flex items-center gap-2.5 text-[#E05A10] dark:text-[#FF944D]">
@@ -186,7 +217,9 @@ export function CheckInPage() {
             <QrCode className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
-            <h1 className="text-lg font-bold text-[#181512] dark:text-[#FAF6F3]">Điểm danh QR động + GPS</h1>
+            <h1 className="text-lg font-bold text-[#181512] dark:text-[#FAF6F3]">
+              Quét QR Hội trường (+ GPS)
+            </h1>
             <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">
               Quét mã QR động 30 giây chiếu tại hội trường và xác thực vị trí GPS.
             </p>
@@ -322,6 +355,7 @@ export function CheckInPage() {
           heightClass="h-[360px]"
         />
       </Card>
+      </div>
     </div>
   );
 }
