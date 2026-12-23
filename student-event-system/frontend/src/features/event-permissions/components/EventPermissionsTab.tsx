@@ -797,8 +797,8 @@ export function EventPermissionsTab({
             columns={matrixColumns}
             dataSource={overview.staffAssignments}
             pagination={false}
-            scroll={{ x: 960 }}
-            size="small"
+            scroll={{ x: 1040 }}
+            size="middle"
             bordered
             locale={{
               emptyText: (

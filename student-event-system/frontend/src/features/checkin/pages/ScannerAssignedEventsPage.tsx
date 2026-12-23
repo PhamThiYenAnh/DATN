@@ -10,6 +10,7 @@ import {
   TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons';
+import { DnuPageHeader } from '@/components/ui/DnuPageHeader';
 import { EventCover } from '@/components/ui/EventCover';
 import { eventsApi } from '@/features/events/api';
 import { EventSummary } from '@/features/events/types';
@@ -155,24 +156,20 @@ export function ScannerAssignedEventsPage() {
   ];
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="m-0 text-xl font-bold text-gray-900 dark:text-gray-100">
-            Sự kiện được Phân công Soát vé
-          </h1>
-          <Text type="secondary" className="text-sm">
-            Danh sách các sự kiện bạn được Phòng CTSV hoặc Chủ nhiệm Sự kiện giao nhiệm vụ kiểm soát vé tại cổng hội trường.
-          </Text>
-        </div>
-        <Button
-          icon={<ReloadOutlined aria-hidden="true" />}
-          onClick={() => void loadAssignedEvents()}
-          loading={loading}
-        >
-          Làm mới
-        </Button>
-      </div>
+    <div className="space-y-5">
+      <DnuPageHeader
+        title="Sự kiện được Phân công Soát vé"
+        subtitle="Danh sách các sự kiện bạn được Phòng CTSV hoặc Chủ nhiệm Sự kiện giao nhiệm vụ kiểm soát vé tại cổng hội trường."
+        extra={
+          <Button
+            icon={<ReloadOutlined aria-hidden="true" />}
+            onClick={() => void loadAssignedEvents()}
+            loading={loading}
+          >
+            Làm mới
+          </Button>
+        }
+      />
 
       <Card size="small">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -195,7 +192,8 @@ export function ScannerAssignedEventsPage() {
           loading={loading}
           columns={columns}
           dataSource={filteredEvents}
-          scroll={{ x: 1020 }}
+          size="middle"
+          scroll={{ x: 1040 }}
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
           locale={{
             emptyText: (

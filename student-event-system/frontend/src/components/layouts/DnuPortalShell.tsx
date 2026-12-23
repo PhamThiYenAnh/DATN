@@ -17,6 +17,7 @@ import {
   MenuFoldOutlined,
   MenuOutlined,
   MenuUnfoldOutlined,
+  PlusOutlined,
   QrcodeOutlined,
   SafetyCertificateOutlined,
   SafetyOutlined,
@@ -44,9 +45,12 @@ import {
 import type { BreadcrumbProps, MenuProps } from 'antd';
 import { DnuBrandMark } from '@/components/ui/DnuBrandMark';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
+import { appealsApi } from '@/features/appeals/api';
 import { authApi } from '@/features/auth/api';
 import { eventPermissionsApi } from '@/features/event-permissions/api';
+import { eventsApi } from '@/features/events/api';
 import { NotificationBell } from '@/features/notifications/components/NotificationBell';
+import { registrationsApi } from '@/features/registrations/api';
 import {
   AuthUser,
   getRoleHomePath,
@@ -54,6 +58,7 @@ import {
   useAuthStore,
   UserRole,
 } from '@/store/authStore';
+import { useThemeStore } from '@/store/themeStore';
 
 const { Sider, Header, Content, Footer } = Layout;
 const { Text } = Typography;
@@ -67,6 +72,7 @@ interface NavEntry {
   mobileLabel?: string;
   icon: ReactNode;
   external?: boolean;
+  badgeCount?: number;
   match?: (pathname: string) => boolean;
 }
 
@@ -74,6 +80,12 @@ interface NavGroup {
   key: string;
   title?: string;
   items: NavEntry[];
+}
+
+interface SidebarLiveCounts {
+  pendingApprovals: number;
+  pendingAppeals: number;
+  upcomingTickets: number;
 }
 
 function readInitialCollapsed(): boolean {
@@ -93,15 +105,31 @@ function getInitials(fullName?: string | null): string {
 }
 
 function getRoleSubtitle(user: AuthUser | null, portalRole: UserRole): string {
+  if (portalRole === 'Student') {
+    return user?.studentCode ? `MSSV: ${user.studentCode}` : 'Sinh viên DNU';
+  }
   switch (portalRole) {
     case 'Admin':
-      return 'Phòng CTSV';
+      return 'Phòng Công tác Sinh viên';
     case 'EventManager':
-      return user?.facultyName ? `Chủ nhiệm · ${user.facultyName}` : 'Chủ nhiệm Sự kiện';
+      return user?.facultyName || 'Chủ nhiệm Sự kiện';
     case 'TicketScanner':
-      return 'Tổ Kiểm soát Vé';
+      return 'Tổ Kiểm soát Vé QR';
     default:
       return 'Sinh viên DNU';
+  }
+}
+
+function getRolePillText(portalRole: UserRole): string {
+  switch (portalRole) {
+    case 'Admin':
+      return 'PHÒNG CTSV';
+    case 'EventManager':
+      return 'CHỦ NHIỆM SK';
+    case 'TicketScanner':
+      return 'SOÁT VÉ QR';
+    default:
+      return 'SINH VIÊN';
   }
 }
 
@@ -118,24 +146,12 @@ function getRoleTagLabel(portalRole: UserRole): string {
   }
 }
 
-function getBrandAccent(portalRole: UserRole): string {
-  switch (portalRole) {
-    case 'Admin':
-      return 'Quản trị';
-    case 'EventManager':
-      return 'Chủ nhiệm';
-    case 'TicketScanner':
-      return 'Soát vé';
-    default:
-      return 'UniEvent';
-  }
-}
-
-function buildNavGroups(portalRole: UserRole): NavGroup[] {
+function buildNavGroups(portalRole: UserRole, counts: SidebarLiveCounts): NavGroup[] {
   if (portalRole === 'Student') {
     return [
       {
-        key: 'student-main',
+        key: 'student-events',
+        title: 'Hoạt động sinh viên',
         items: [
           {
             key: 'explore',
@@ -152,6 +168,7 @@ function buildNavGroups(portalRole: UserRole): NavGroup[] {
             label: 'Vé của tôi',
             mobileLabel: 'Vé',
             icon: <IdcardOutlined />,
+            badgeCount: counts.upcomingTickets,
             match: (p) => p.startsWith('/student/registrations'),
           },
           {
@@ -162,6 +179,12 @@ function buildNavGroups(portalRole: UserRole): NavGroup[] {
             icon: <QrcodeOutlined />,
             match: (p) => p.startsWith('/student/checkin'),
           },
+        ],
+      },
+      {
+        key: 'student-records',
+        title: 'Kết quả & Chứng nhận',
+        items: [
           {
             key: 'drl',
             to: '/student/drl',
@@ -187,6 +210,7 @@ function buildNavGroups(portalRole: UserRole): NavGroup[] {
     return [
       {
         key: 'scanner-main',
+        title: 'Kiểm soát cổng hội trường',
         items: [
           {
             key: 'scanner-desk',
@@ -234,13 +258,14 @@ function buildNavGroups(portalRole: UserRole): NavGroup[] {
             to: '/manager/appeals',
             label: 'Duyệt đơn xin vắng',
             icon: <FileTextOutlined />,
+            badgeCount: counts.pendingAppeals,
             match: (p) => p.startsWith('/manager/appeals'),
           },
         ],
       },
       {
         key: 'manager-tools',
-        title: 'Tác nghiệp & Cổng thông tin',
+        title: 'Công cụ & Tra cứu',
         items: [
           {
             key: 'manager-scan',
@@ -261,11 +286,11 @@ function buildNavGroups(portalRole: UserRole): NavGroup[] {
     ];
   }
 
-  // Admin (Phòng CTSV) — 3 distinct administrative groups
+  // Admin (Phòng CTSV)
   return [
     {
       key: 'admin-ops',
-      title: 'Điều hành Sự kiện',
+      title: 'Điều hành sự kiện',
       items: [
         {
           key: 'admin-dashboard',
@@ -277,7 +302,7 @@ function buildNavGroups(portalRole: UserRole): NavGroup[] {
         {
           key: 'admin-events',
           to: '/admin/events',
-          label: 'Quản lý & Phân công SK',
+          label: 'Quản lý sự kiện',
           icon: <CalendarOutlined />,
           match: (p) => p.startsWith('/admin/events'),
         },
@@ -286,6 +311,7 @@ function buildNavGroups(portalRole: UserRole): NavGroup[] {
           to: '/admin/approvals',
           label: 'Phê duyệt đề xuất',
           icon: <CheckSquareOutlined />,
+          badgeCount: counts.pendingApprovals,
           match: (p) => p.startsWith('/admin/approvals'),
         },
         {
@@ -293,13 +319,14 @@ function buildNavGroups(portalRole: UserRole): NavGroup[] {
           to: '/admin/appeals',
           label: 'Duyệt đơn xin vắng',
           icon: <FileTextOutlined />,
+          badgeCount: counts.pendingAppeals,
           match: (p) => p.startsWith('/admin/appeals'),
         },
       ],
     },
     {
       key: 'admin-system',
-      title: 'Quản trị Hệ thống',
+      title: 'Quản trị hệ thống',
       items: [
         {
           key: 'admin-master-data',
@@ -319,7 +346,7 @@ function buildNavGroups(portalRole: UserRole): NavGroup[] {
     },
     {
       key: 'admin-tools',
-      title: 'Công cụ & Giám sát',
+      title: 'Công cụ & Tra cứu',
       items: [
         {
           key: 'admin-scan',
@@ -361,7 +388,6 @@ function resolveBreadcrumbs(pathname: string, portalRole: UserRole): CrumbMeta[]
   };
   const root = rootByRole[portalRole];
 
-  // Admin routes
   if (pathname === '/admin') {
     return [{ label: 'Quản trị CTSV' }, { label: 'Tổng quan toàn trường' }];
   }
@@ -398,7 +424,6 @@ function resolveBreadcrumbs(pathname: string, portalRole: UserRole): CrumbMeta[]
     return [root, { label: 'Tài khoản & Phân quyền' }];
   }
 
-  // EventManager routes
   if (pathname === '/manager') {
     return [{ label: 'Chủ nhiệm Sự kiện' }, { label: 'Tổng quan Chủ nhiệm' }];
   }
@@ -426,7 +451,6 @@ function resolveBreadcrumbs(pathname: string, portalRole: UserRole): CrumbMeta[]
     return [root, { label: 'Duyệt đơn xin vắng' }];
   }
 
-  // TicketScanner routes
   if (pathname === '/scanner') {
     return [{ label: 'Trạm Soát Vé' }, { label: 'Quét vé QR' }];
   }
@@ -434,7 +458,6 @@ function resolveBreadcrumbs(pathname: string, portalRole: UserRole): CrumbMeta[]
     return [root, { label: 'Lịch trực soát vé' }];
   }
 
-  // Student routes
   if (pathname.startsWith('/student/registrations')) {
     return [root, { label: 'Vé của tôi' }];
   }
@@ -448,7 +471,6 @@ function resolveBreadcrumbs(pathname: string, portalRole: UserRole): CrumbMeta[]
     return [root, { label: 'Chứng nhận' }];
   }
 
-  // Scoped events workspace
   if (pathname === '/scoped-events') {
     return [root, { label: 'Sự kiện được phân quyền' }];
   }
@@ -474,28 +496,18 @@ function resolveBreadcrumbs(pathname: string, portalRole: UserRole): CrumbMeta[]
     ];
   }
 
-  // Shared Event & Faculty Portal
   if (pathname === '/events') {
     return portalRole === 'Student'
       ? [{ label: 'Cổng Sinh viên' }, { label: 'Khám phá sự kiện' }]
       : [root, { label: 'Cổng sự kiện Sinh viên' }];
   }
   if (pathname.startsWith('/events/')) {
-    return [
-      root,
-      { label: 'Sự kiện', to: '/events' },
-      { label: 'Chi tiết sự kiện' },
-    ];
+    return [root, { label: 'Sự kiện', to: '/events' }, { label: 'Chi tiết sự kiện' }];
   }
   if (pathname.startsWith('/faculties/')) {
-    return [
-      root,
-      { label: 'Sự kiện', to: '/events' },
-      { label: 'Hồ sơ Khoa / Đơn vị' },
-    ];
+    return [root, { label: 'Sự kiện', to: '/events' }, { label: 'Hồ sơ Khoa / Đơn vị' }];
   }
 
-  // Profile routes
   if (pathname.endsWith('/profile')) {
     return [root, { label: 'Hồ sơ cá nhân' }];
   }
@@ -508,6 +520,8 @@ export function DnuPortalShell() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { token } = theme.useToken();
+  const mode = useThemeStore((s) => s.theme);
+  const isDark = mode === 'dark';
   const screens = Grid.useBreakpoint();
 
   const user = useAuthStore((s) => s.user);
@@ -517,10 +531,13 @@ export function DnuPortalShell() {
   const portalRole: UserRole = user?.role ?? 'Student';
   const isStudent = portalRole === 'Student';
   const isScanner = portalRole === 'TicketScanner';
-  const brandAccent = getBrandAccent(portalRole);
   const homePath = getRoleHomePath(portalRole);
   const profilePath = getRoleProfilePath(portalRole);
   const roleSubtitle = getRoleSubtitle(user, portalRole);
+  const rolePillText = getRolePillText(portalRole);
+
+  const sidebarBg = isDark ? '#0B0E14' : '#111827';
+  const sidebarBorder = '#1F2937';
 
   const isDesktop =
     screens.lg !== undefined
@@ -533,6 +550,11 @@ export function DnuPortalShell() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [hasScopedNav, setHasScopedNav] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [liveCounts, setLiveCounts] = useState<SidebarLiveCounts>({
+    pendingApprovals: 0,
+    pendingAppeals: 0,
+    upcomingTickets: 0,
+  });
 
   const urlQuery = searchParams.get('q') ?? '';
   const [topSearch, setTopSearch] = useState(urlQuery);
@@ -549,6 +571,7 @@ export function DnuPortalShell() {
     setDrawerOpen(false);
   }, [location.pathname, location.search]);
 
+  // Scoped per-event menu discovery for Student & TicketScanner
   useEffect(() => {
     if (!user?.id || (portalRole !== 'Student' && portalRole !== 'TicketScanner')) {
       setHasScopedNav(false);
@@ -579,6 +602,53 @@ export function DnuPortalShell() {
     };
   }, [user?.id, portalRole]);
 
+  // Live sidebar work-queue count badges (non-blocking, safe catch, refreshes on navigation)
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+
+    async function loadLiveCounts() {
+      try {
+        if (portalRole === 'Admin') {
+          const [pendingEvs, pendingApps] = await Promise.all([
+            eventsApi.list({ status: 'Pending', page: 1, pageSize: 1 }).catch(() => null),
+            appealsApi.list({ status: 'Pending' }).catch(() => []),
+          ]);
+          if (cancelled) return;
+          setLiveCounts({
+            pendingApprovals: pendingEvs?.totalCount ?? 0,
+            pendingAppeals: pendingApps.length,
+            upcomingTickets: 0,
+          });
+        } else if (portalRole === 'EventManager') {
+          const pendingApps = await appealsApi.list({ status: 'Pending' }).catch(() => []);
+          if (cancelled) return;
+          setLiveCounts({
+            pendingApprovals: 0,
+            pendingAppeals: pendingApps.length,
+            upcomingTickets: 0,
+          });
+        } else if (portalRole === 'Student') {
+          const regs = await registrationsApi.getMyRegistrations().catch(() => []);
+          if (cancelled) return;
+          const upcoming = regs.filter((r) => r.status === 'Confirmed').length;
+          setLiveCounts({
+            pendingApprovals: 0,
+            pendingAppeals: 0,
+            upcomingTickets: upcoming,
+          });
+        }
+      } catch {
+        // Ignore transient badge fetch errors
+      }
+    }
+
+    void loadLiveCounts();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, portalRole, location.pathname]);
+
   const handleToggleCollapsed = useCallback(() => {
     setCollapsed((prev) => {
       const next = !prev;
@@ -592,7 +662,7 @@ export function DnuPortalShell() {
   }, []);
 
   const navGroups = useMemo(() => {
-    const base = buildNavGroups(portalRole);
+    const base = buildNavGroups(portalRole, liveCounts);
     if (!hasScopedNav) return base;
     return [
       ...base,
@@ -611,7 +681,7 @@ export function DnuPortalShell() {
         ],
       },
     ];
-  }, [portalRole, hasScopedNav]);
+  }, [portalRole, hasScopedNav, liveCounts]);
 
   const flatNavItems = useMemo(() => navGroups.flatMap((g) => g.items), [navGroups]);
 
@@ -628,45 +698,66 @@ export function DnuPortalShell() {
     return matched ? [matched.key] : [];
   }, [flatNavItems, location.pathname]);
 
-  const menuItems: MenuProps['items'] = useMemo(() => {
-    const toMenuItem = (item: NavEntry) => {
-      if (item.external) {
+  const buildMenuItems = useCallback(
+    (isCollapsedView: boolean): MenuProps['items'] => {
+      const toMenuItem = (item: NavEntry) => {
+        if (item.external) {
+          return {
+            key: item.key,
+            icon: item.icon,
+            title: item.label,
+            label: (
+              <a
+                href={item.to}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-between gap-2 text-inherit no-underline"
+              >
+                <span className="truncate">{item.label}</span>
+                <ExportOutlined style={{ fontSize: 11, opacity: 0.65 }} aria-hidden="true" />
+              </a>
+            ),
+          };
+        }
+
+        const hasCount = typeof item.badgeCount === 'number' && item.badgeCount > 0;
         return {
           key: item.key,
           icon: item.icon,
           title: item.label,
-          label: (
-            <a
-              href={item.to}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-between gap-2"
-            >
-              <span className="truncate">{item.label}</span>
-              <ExportOutlined style={{ fontSize: 11, opacity: 0.65 }} />
-            </a>
-          ),
+          label:
+            !isCollapsedView && hasCount ? (
+              <span className="flex items-center justify-between gap-2">
+                <span className="truncate">{item.label}</span>
+                <span className="inline-flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full bg-[#F36F21] px-1.5 text-[11px] font-bold leading-none text-white tabular-nums">
+                  {item.badgeCount! > 99 ? '99+' : item.badgeCount}
+                </span>
+              </span>
+            ) : (
+              item.label
+            ),
         };
-      }
-      return {
-        key: item.key,
-        icon: item.icon,
-        label: item.label,
       };
-    };
 
-    return navGroups.map((group) => {
-      if (group.title) {
-        return {
-          type: 'group' as const,
-          key: group.key,
-          label: group.title,
-          children: group.items.map(toMenuItem),
-        };
-      }
-      return group.items.map(toMenuItem);
-    }).flat();
-  }, [navGroups]);
+      return navGroups
+        .map((group) => {
+          if (group.title) {
+            return {
+              type: 'group' as const,
+              key: group.key,
+              label: group.title,
+              children: group.items.map(toMenuItem),
+            };
+          }
+          return group.items.map(toMenuItem);
+        })
+        .flat();
+    },
+    [navGroups]
+  );
+
+  const desktopMenuItems = useMemo(() => buildMenuItems(collapsed), [buildMenuItems, collapsed]);
+  const mobileMenuItems = useMemo(() => buildMenuItems(false), [buildMenuItems]);
 
   const handleMenuClick = useCallback<NonNullable<MenuProps['onClick']>>(
     ({ key }) => {
@@ -701,7 +792,6 @@ export function DnuPortalShell() {
 
   const activeMobileTitle = breadcrumbs[breadcrumbs.length - 1]?.label ?? 'DNU UniEvent';
 
-  // Only show compact Input.Search on Event/Faculty Portal routes (/events or /faculties)
   const showTopSearch =
     location.pathname === '/events' ||
     location.pathname.startsWith('/events/') ||
@@ -774,7 +864,7 @@ export function DnuPortalShell() {
                 <Tag
                   color="gold"
                   bordered={false}
-                  icon={<CrownOutlined />}
+                  icon={<CrownOutlined aria-hidden="true" />}
                   style={{ marginInlineEnd: 0, fontSize: 11 }}
                 >
                   <span className="tabular-nums">{user?.reputationScore ?? 100}/100 Uy tín</span>
@@ -787,14 +877,14 @@ export function DnuPortalShell() {
       { type: 'divider' },
       {
         key: 'profile',
-        icon: <UserOutlined />,
+        icon: <UserOutlined aria-hidden="true" />,
         label: 'Hồ sơ cá nhân',
         onClick: () => navigate(profilePath),
       },
       { type: 'divider' },
       {
         key: 'logout',
-        icon: <LogoutOutlined />,
+        icon: <LogoutOutlined aria-hidden="true" />,
         label: 'Đăng xuất',
         danger: true,
         onClick: () => void handleLogout(),
@@ -815,7 +905,7 @@ export function DnuPortalShell() {
 
   const mobileBottomNav = isStudent || isScanner ? flatNavItems : [];
 
-  const avatarElement = (
+  const headerAvatarElement = (
     <Avatar
       size={30}
       src={user?.avatarUrl && !avatarFailed ? user.avatarUrl : undefined}
@@ -836,13 +926,299 @@ export function DnuPortalShell() {
     </Avatar>
   );
 
+  const sidebarAvatarElement = (
+    <Avatar
+      size={34}
+      src={user?.avatarUrl && !avatarFailed ? user.avatarUrl : undefined}
+      onError={() => {
+        setAvatarFailed(true);
+        return true;
+      }}
+      style={{
+        backgroundColor: 'rgba(243, 111, 33, 0.22)',
+        color: '#FF944D',
+        fontWeight: 700,
+        fontSize: 12.5,
+        border: '1px solid rgba(243, 111, 33, 0.35)',
+        flexShrink: 0,
+      }}
+    >
+      {getInitials(user?.fullName)}
+    </Avatar>
+  );
+
+  // Zone 2: Role-specific Quick Action inside Dark-Slate Sidebar (semantic Link for navigation)
+  const renderSidebarQuickAction = (isCollapsedView: boolean) => {
+    if (portalRole === 'Admin' || portalRole === 'EventManager') {
+      const label =
+        portalRole === 'Admin' ? 'Tạo & Phân công sự kiện' : 'Đề xuất sự kiện mới';
+      const target =
+        portalRole === 'Admin' ? '/admin/events?create=1' : '/manager/events?create=1';
+
+      if (isCollapsedView) {
+        return (
+          <div className="flex justify-center px-2 pt-3 pb-1">
+            <Tooltip title={label} placement="right">
+              <Link
+                to={target}
+                aria-label={label}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-[#F36F21] text-white no-underline transition-colors hover:bg-[#E05A10] hover:text-white"
+              >
+                <PlusOutlined style={{ fontSize: 17 }} aria-hidden="true" />
+              </Link>
+            </Tooltip>
+          </div>
+        );
+      }
+
+      return (
+        <div className="px-3 pt-3 pb-1">
+          <Link
+            to={target}
+            onClick={() => setDrawerOpen(false)}
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#F36F21] px-3 text-[13px] font-semibold text-white no-underline transition-colors hover:bg-[#E05A10] hover:text-white"
+          >
+            <PlusOutlined style={{ fontSize: 14 }} aria-hidden="true" />
+            <span className="truncate">{label}</span>
+          </Link>
+        </div>
+      );
+    }
+
+    if (portalRole === 'Student') {
+      const label = 'Quét QR Hội trường';
+      if (isCollapsedView) {
+        return (
+          <div className="flex justify-center px-2 pt-3 pb-1">
+            <Tooltip title={label} placement="right">
+              <Link
+                to="/student/checkin"
+                aria-label={label}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#F36F21]/55 bg-[#F36F21]/15 text-[#FF944D] no-underline transition-colors hover:border-[#F36F21] hover:bg-[#F36F21]/25 hover:text-white"
+              >
+                <QrcodeOutlined style={{ fontSize: 18 }} aria-hidden="true" />
+              </Link>
+            </Tooltip>
+          </div>
+        );
+      }
+
+      return (
+        <div className="px-3 pt-3 pb-1">
+          <Link
+            to="/student/checkin"
+            onClick={() => setDrawerOpen(false)}
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-[#F36F21]/60 bg-[#F36F21]/15 px-3 text-[13px] font-semibold text-[#FFA168] no-underline transition-colors hover:border-[#F36F21] hover:bg-[#F36F21]/25 hover:text-white"
+          >
+            <QrcodeOutlined style={{ fontSize: 16 }} aria-hidden="true" />
+            <span>{label}</span>
+          </Link>
+        </div>
+      );
+    }
+
+    // TicketScanner live desk quick link
+    const label = 'Bàn Soát Vé Trực Tuyến';
+    if (isCollapsedView) {
+      return (
+        <div className="flex justify-center px-2 pt-3 pb-1">
+          <Tooltip title={label} placement="right">
+            <Link
+              to="/scanner"
+              aria-label={label}
+              className="relative inline-flex h-10 w-10 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/15 text-emerald-400 no-underline transition-colors hover:bg-emerald-500/25 hover:text-emerald-300"
+            >
+              <ScanOutlined style={{ fontSize: 18 }} aria-hidden="true" />
+              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-emerald-400" />
+            </Link>
+          </Tooltip>
+        </div>
+      );
+    }
+
+    return (
+      <div className="px-3 pt-3 pb-1">
+        <Link
+          to="/scanner"
+          onClick={() => setDrawerOpen(false)}
+          className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-3 text-[13px] font-semibold text-emerald-300 no-underline transition-colors hover:border-emerald-400/60 hover:bg-emerald-500/20 hover:text-emerald-200"
+        >
+          <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_#34D399]" />
+          <span className="truncate">{label}</span>
+        </Link>
+      </div>
+    );
+  };
+
+  // Complete 4-Zone Dark-Slate Sidebar Content (reused for Desktop Sider & Mobile Drawer)
+  const renderSidebarContent = (isCollapsedView: boolean, isMobileDrawer: boolean) => (
+    <div className="flex h-full flex-col" style={{ background: sidebarBg }}>
+      {/* ZONE 1: Brand & Role Identity Header (72px) */}
+      <div
+        style={{
+          height: 72,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: isCollapsedView ? 'center' : 'space-between',
+          paddingInline: isCollapsedView ? 0 : 16,
+          borderBottom: `1px solid ${sidebarBorder}`,
+          flexShrink: 0,
+        }}
+      >
+        <Tooltip title={isCollapsedView ? `DNU UniEvent · ${rolePillText}` : undefined} placement="right">
+          <Link
+            to={homePath}
+            onClick={() => {
+              if (isMobileDrawer) setDrawerOpen(false);
+            }}
+            className="flex min-w-0 items-center gap-3 no-underline"
+            aria-label="DNU UniEvent — Trang chủ"
+          >
+            <DnuBrandMark size="sm" variant="orange" />
+            {!isCollapsedView ? (
+              <div className="min-w-0 leading-tight">
+                <div className="flex items-center gap-2">
+                  <span className="truncate text-[15.5px] font-extrabold tracking-tight text-white">
+                    DNU UniEvent
+                  </span>
+                </div>
+                <div className="mt-0.5 flex items-center gap-1.5">
+                  <span className="truncate text-[11px] text-[#9CA3AF]">
+                    Trường Đại học Đại Nam
+                  </span>
+                </div>
+                <span className="mt-1 inline-block rounded bg-[#F36F21]/18 px-1.5 py-[1px] text-[9.5px] font-bold tracking-wider text-[#FF944D]">
+                  {rolePillText}
+                </span>
+              </div>
+            ) : null}
+          </Link>
+        </Tooltip>
+
+        {isMobileDrawer ? (
+          <Button
+            type="text"
+            size="small"
+            icon={<CloseOutlined style={{ color: '#9CA3AF' }} aria-hidden="true" />}
+            aria-label="Đóng thanh điều hướng"
+            onClick={() => setDrawerOpen(false)}
+          />
+        ) : null}
+      </div>
+
+      {/* ZONE 2: Role Quick Action */}
+      {renderSidebarQuickAction(isCollapsedView)}
+
+      {/* ZONE 3: Grouped Navigation Menu + Live Count Badges */}
+      <div className="dnu-sidebar-scroll flex-1 overflow-y-auto overflow-x-hidden py-1.5">
+        <Menu
+          theme="dark"
+          mode="inline"
+          inlineCollapsed={isCollapsedView}
+          selectedKeys={selectedKey}
+          items={isMobileDrawer ? mobileMenuItems : desktopMenuItems}
+          onClick={handleMenuClick}
+          className="dnu-dark-sidebar-menu"
+          style={{ borderInlineEnd: 0, background: 'transparent' }}
+        />
+      </div>
+
+      {/* ZONE 4: Sticky Bottom Account & One-Click Logout Card */}
+      <div
+        style={{
+          borderTop: `1px solid ${sidebarBorder}`,
+          padding: isCollapsedView ? '10px 8px' : '12px',
+          flexShrink: 0,
+        }}
+      >
+        {isCollapsedView ? (
+          <div className="flex flex-col items-center gap-2">
+            <Tooltip title={`${user?.fullName || 'Người dùng DNU'} — Hồ sơ cá nhân`} placement="right">
+              <button
+                type="button"
+                aria-label="Mở hồ sơ cá nhân"
+                onClick={() => navigate(profilePath)}
+                className="cursor-pointer rounded-full border-0 bg-transparent p-0"
+              >
+                {sidebarAvatarElement}
+              </button>
+            </Tooltip>
+            <Tooltip title="Đăng xuất" placement="right">
+              <button
+                type="button"
+                aria-label="Đăng xuất"
+                onClick={() => void handleLogout()}
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-[#1F2937] bg-white/[0.04] text-[#9CA3AF] transition-colors hover:border-red-500/40 hover:bg-red-500/15 hover:text-red-400"
+              >
+                <LogoutOutlined style={{ fontSize: 14 }} aria-hidden="true" />
+              </button>
+            </Tooltip>
+          </div>
+        ) : (
+          <div
+            className="rounded-lg p-2.5"
+            style={{
+              background: 'rgba(255, 255, 255, 0.04)',
+              border: `1px solid ${sidebarBorder}`,
+            }}
+          >
+            <div className="flex items-center gap-2.5">
+              {sidebarAvatarElement}
+              <div className="min-w-0 flex-1 leading-tight">
+                <div className="truncate text-[13px] font-semibold text-gray-100">
+                  {user?.fullName || 'Người dùng DNU'}
+                </div>
+                <div className="mt-0.5 truncate text-[11px] text-[#9CA3AF]">{roleSubtitle}</div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <Tooltip title="Hồ sơ cá nhân">
+                  <button
+                    type="button"
+                    aria-label="Hồ sơ cá nhân"
+                    onClick={() => {
+                      navigate(profilePath);
+                      setDrawerOpen(false);
+                    }}
+                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-[#9CA3AF] transition-colors hover:bg-white/10 hover:text-white"
+                  >
+                    <UserOutlined style={{ fontSize: 14 }} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+                <Tooltip title="Đăng xuất">
+                  <button
+                    type="button"
+                    aria-label="Đăng xuất"
+                    onClick={() => void handleLogout()}
+                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-[#9CA3AF] transition-colors hover:bg-red-500/15 hover:text-red-400"
+                  >
+                    <LogoutOutlined style={{ fontSize: 14 }} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              </div>
+            </div>
+
+            {isStudent ? (
+              <div className="mt-2 flex items-center justify-between border-t border-white/[0.06] pt-2 text-[11px]">
+                <span className="text-[#9CA3AF]">Điểm Uy tín SV</span>
+                <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 font-bold tabular-nums text-amber-300">
+                  <CrownOutlined aria-hidden="true" style={{ fontSize: 11 }} />
+                  {user?.reputationScore ?? 100}/100
+                </span>
+              </div>
+            ) : null}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <Layout style={{ minHeight: '100dvh', background: token.colorBgLayout }}>
-      {/* Desktop Enterprise Collapsible Sider */}
+      {/* Desktop Dark-Slate Architectural Collapsible Sider */}
       {isDesktop ? (
         <Sider
-          width={248}
-          collapsedWidth={68}
+          width={264}
+          collapsedWidth={76}
           collapsible
           collapsed={collapsed}
           trigger={null}
@@ -850,200 +1226,27 @@ export function DnuPortalShell() {
             position: 'sticky',
             top: 0,
             height: '100dvh',
-            background: token.colorBgContainer,
-            borderRight: `1px solid ${token.colorBorderSecondary}`,
+            background: sidebarBg,
+            borderRight: `1px solid ${sidebarBorder}`,
             zIndex: 25,
           }}
         >
-          <div className="flex h-full flex-col">
-            {/* Brand Header */}
-            <div
-              style={{
-                height: 56,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: collapsed ? 'center' : 'flex-start',
-                paddingInline: collapsed ? 0 : 16,
-                borderBottom: `1px solid ${token.colorBorderSecondary}`,
-                flexShrink: 0,
-              }}
-            >
-              <Link
-                to={homePath}
-                className="flex min-w-0 items-center gap-2.5 no-underline"
-                aria-label={`DNU ${brandAccent} — Trang chủ`}
-              >
-                <DnuBrandMark size="sm" variant="orange" />
-                {!collapsed ? (
-                  <div className="min-w-0 leading-tight">
-                    <div
-                      className="truncate text-[14px] font-bold tracking-tight"
-                      style={{ color: token.colorText }}
-                    >
-                      DNU <span style={{ color: token.colorPrimary }}>{brandAccent}</span>
-                    </div>
-                    <div
-                      className="truncate text-[11px]"
-                      style={{ color: token.colorTextTertiary }}
-                    >
-                      Đại học Đại Nam
-                    </div>
-                  </div>
-                ) : null}
-              </Link>
-            </div>
-
-            {/* Ant Design Vertical Grouped Menu */}
-            <div className="flex-1 overflow-y-auto overflow-x-hidden py-2">
-              <Menu
-                mode="inline"
-                selectedKeys={selectedKey}
-                items={menuItems}
-                onClick={handleMenuClick}
-                className="dnu-portal-menu"
-                style={{ borderInlineEnd: 0, background: 'transparent' }}
-              />
-            </div>
-
-            {/* Collapse / Expand Footer Trigger */}
-            <div
-              style={{
-                borderTop: `1px solid ${token.colorBorderSecondary}`,
-                padding: collapsed ? '8px' : '8px 12px',
-                flexShrink: 0,
-              }}
-            >
-              <Tooltip title={collapsed ? 'Mở rộng thanh điều hướng' : undefined} placement="right">
-                <Button
-                  type="text"
-                  block
-                  onClick={handleToggleCollapsed}
-                  aria-label={collapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'}
-                  icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-                  style={{
-                    justifyContent: collapsed ? 'center' : 'flex-start',
-                    color: token.colorTextSecondary,
-                    height: 36,
-                    fontWeight: 500,
-                  }}
-                >
-                  {!collapsed ? 'Thu gọn menu' : null}
-                </Button>
-              </Tooltip>
-            </div>
-          </div>
+          {renderSidebarContent(collapsed, false)}
         </Sider>
       ) : null}
 
-      {/* Mobile Navigation Drawer */}
+      {/* Mobile Dark-Slate Navigation Drawer */}
       <Drawer
         placement="left"
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
-        width={272}
+        width={284}
         styles={{
-          body: { padding: 0, display: 'flex', flexDirection: 'column', height: '100%' },
+          body: { padding: 0, height: '100%', background: sidebarBg },
           header: { display: 'none' },
         }}
       >
-        <div
-          style={{
-            height: 56,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            paddingInline: 16,
-            borderBottom: `1px solid ${token.colorBorderSecondary}`,
-            flexShrink: 0,
-          }}
-        >
-          <Link
-            to={homePath}
-            onClick={() => setDrawerOpen(false)}
-            className="flex min-w-0 items-center gap-2.5 no-underline"
-          >
-            <DnuBrandMark size="sm" variant="orange" />
-            <div className="min-w-0 leading-tight">
-              <div
-                className="truncate text-[14px] font-bold tracking-tight"
-                style={{ color: token.colorText }}
-              >
-                DNU <span style={{ color: token.colorPrimary }}>{brandAccent}</span>
-              </div>
-              <div className="truncate text-[11px]" style={{ color: token.colorTextTertiary }}>
-                Đại học Đại Nam
-              </div>
-            </div>
-          </Link>
-          <Button
-            type="text"
-            size="small"
-            icon={<CloseOutlined />}
-            aria-label="Đóng thanh điều hướng"
-            onClick={() => setDrawerOpen(false)}
-          />
-        </div>
-
-        <div className="flex-1 overflow-y-auto py-2">
-          <Menu
-            mode="inline"
-            selectedKeys={selectedKey}
-            items={menuItems}
-            onClick={handleMenuClick}
-            className="dnu-portal-menu"
-            style={{ borderInlineEnd: 0, background: 'transparent' }}
-          />
-        </div>
-
-        <div
-          style={{
-            borderTop: `1px solid ${token.colorBorderSecondary}`,
-            padding: 12,
-            flexShrink: 0,
-          }}
-        >
-          <div className="mb-2.5 flex items-center gap-2.5 px-1">
-            {avatarElement}
-            <div className="min-w-0 flex-1 leading-tight">
-              <Text strong ellipsis style={{ display: 'block', fontSize: 13 }}>
-                {user?.fullName || 'Người dùng DNU'}
-              </Text>
-              <Text type="secondary" ellipsis style={{ display: 'block', fontSize: 11 }}>
-                {roleSubtitle}
-              </Text>
-            </div>
-            {isStudent ? (
-              <Tag
-                color="gold"
-                bordered={false}
-                icon={<CrownOutlined />}
-                style={{ marginInlineEnd: 0, fontSize: 11 }}
-              >
-                <span className="tabular-nums">{user?.reputationScore ?? 100}</span>
-              </Tag>
-            ) : null}
-          </div>
-          <Space direction="vertical" size={6} style={{ width: '100%' }}>
-            <Button
-              block
-              icon={<UserOutlined />}
-              onClick={() => {
-                setDrawerOpen(false);
-                navigate(profilePath);
-              }}
-            >
-              Hồ sơ cá nhân
-            </Button>
-            <Button
-              block
-              danger
-              icon={<LogoutOutlined />}
-              onClick={() => void handleLogout()}
-            >
-              Đăng xuất
-            </Button>
-          </Space>
-        </div>
+        {renderSidebarContent(false, true)}
       </Drawer>
 
       {/* Main Column */}
@@ -1065,12 +1268,38 @@ export function DnuPortalShell() {
             gap: 12,
           }}
         >
-          {/* Left: Mobile Drawer Trigger + Hierarchical Breadcrumb */}
-          <div className="flex min-w-0 items-center gap-2.5">
-            {!isDesktop ? (
+          {/* Left: Ant Design Pro Sidebar Fold/Unfold or Mobile Trigger + Breadcrumb */}
+          <div className="flex min-w-0 items-center gap-3">
+            {isDesktop ? (
+              <Tooltip
+                title={collapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'}
+              >
+                <Button
+                  type="text"
+                  icon={
+                    collapsed ? (
+                      <MenuUnfoldOutlined style={{ fontSize: 17 }} aria-hidden="true" />
+                    ) : (
+                      <MenuFoldOutlined style={{ fontSize: 17 }} aria-hidden="true" />
+                    )
+                  }
+                  aria-label={collapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'}
+                  onClick={handleToggleCollapsed}
+                  style={{
+                    width: 36,
+                    height: 36,
+                    flexShrink: 0,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: token.colorTextSecondary,
+                  }}
+                />
+              </Tooltip>
+            ) : (
               <Button
                 type="text"
-                icon={<MenuOutlined style={{ fontSize: 17 }} />}
+                icon={<MenuOutlined style={{ fontSize: 17 }} aria-hidden="true" />}
                 aria-label="Mở menu điều hướng"
                 aria-expanded={drawerOpen}
                 onClick={() => setDrawerOpen(true)}
@@ -1083,7 +1312,7 @@ export function DnuPortalShell() {
                   justifyContent: 'center',
                 }}
               />
-            ) : null}
+            )}
 
             <div className="hidden min-w-0 sm:block">
               <Breadcrumb items={breadcrumbItems} />
@@ -1092,7 +1321,7 @@ export function DnuPortalShell() {
               strong
               ellipsis
               className="sm:hidden"
-              style={{ fontSize: 14, maxWidth: 180 }}
+              style={{ fontSize: 14, maxWidth: 185 }}
             >
               {activeMobileTitle}
             </Text>
@@ -1129,7 +1358,7 @@ export function DnuPortalShell() {
                 className="flex cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2 py-1 transition-colors hover:bg-slate-100 dark:hover:bg-white/[0.06]"
                 style={{ color: token.colorText }}
               >
-                {avatarElement}
+                {headerAvatarElement}
                 <div className="hidden max-w-[172px] text-left leading-tight sm:block">
                   <div
                     className="truncate text-[13px] font-semibold"
@@ -1142,7 +1371,7 @@ export function DnuPortalShell() {
                       <Tag
                         color="gold"
                         bordered={false}
-                        icon={<CrownOutlined />}
+                        icon={<CrownOutlined aria-hidden="true" />}
                         style={{
                           marginInlineEnd: 0,
                           fontSize: 10,
@@ -1171,14 +1400,15 @@ export function DnuPortalShell() {
                 <DownOutlined
                   className="hidden sm:inline-block"
                   style={{ fontSize: 10, color: token.colorTextTertiary }}
+                  aria-hidden="true"
                 />
               </button>
             </Dropdown>
           </Space>
         </Header>
 
-        {/* Main Scrollable Content */}
-        <Content className="mx-auto w-full max-w-[1200px] flex-1 px-4 py-5 lg:px-7 lg:py-6">
+        {/* Spacious Main Scrollable Content (1520px Enterprise Canvas) */}
+        <Content className="mx-auto w-full max-w-[1520px] flex-1 px-4 py-5 lg:px-8 lg:py-6">
           <Outlet />
         </Content>
 

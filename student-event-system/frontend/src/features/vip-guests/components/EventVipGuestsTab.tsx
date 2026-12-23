@@ -445,7 +445,7 @@ export function EventVipGuestsTab({ eventId, onStatsChanged }: EventVipGuestsTab
         pagination={
           (data?.guests.length ?? 0) > 10 ? { pageSize: 10, showSizeChanger: false } : false
         }
-        scroll={{ x: 960 }}
+        scroll={{ x: 1040 }}
         size="middle"
         locale={{
           emptyText: (

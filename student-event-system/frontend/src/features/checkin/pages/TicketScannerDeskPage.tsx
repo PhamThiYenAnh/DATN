@@ -36,6 +36,7 @@ import {
   UserOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
+import { DnuPageHeader } from '@/components/ui/DnuPageHeader';
 import { eventsApi } from '@/features/events/api';
 import { EventSummary } from '@/features/events/types';
 import { checkInApi } from '@/features/checkin/api';
@@ -597,8 +598,15 @@ export function TicketScannerDeskPage() {
                 loading={confirming}
                 style={
                   isVipTicket
-                    ? { backgroundColor: '#D97706', borderColor: '#D97706', flex: 1 }
-                    : { flex: 1 }
+                    ? {
+                        backgroundColor: '#D97706',
+                        borderColor: '#D97706',
+                        height: 46,
+                        fontSize: 15,
+                        fontWeight: 700,
+                        flex: 1,
+                      }
+                    : { height: 46, fontSize: 15, fontWeight: 700, flex: 1 }
                 }
                 icon={
                   isVipTicket ? (
@@ -658,6 +666,7 @@ export function TicketScannerDeskPage() {
 
             <Button
               size="large"
+              style={{ height: 46 }}
               onClick={() => {
                 setInspection(null);
                 setInspectionError(null);
@@ -706,32 +715,26 @@ export function TicketScannerDeskPage() {
   };
 
   return (
-    <div className="space-y-4">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="m-0 text-xl font-bold text-gray-900 dark:text-gray-100">
-              Trạm Soát Vé QR Hội Trường
-            </h1>
-            <Tag color="success">
-              <Badge status="processing" text="Trực tuyến" />
-            </Tag>
-          </div>
-          <Text type="secondary" className="text-sm">
-            Quét mã QR vé Sinh viên hoặc Thiệp mời Đại biểu VIP (DNU-VIP-...) để đối chiếu và xác nhận cho qua cổng.
-          </Text>
-        </div>
-
-        {selectedEventId && (
-          <Button
-            icon={<ReloadOutlined aria-hidden="true" />}
-            onClick={() => void loadAttendance(selectedEventId)}
-          >
-            Làm mới danh sách
-          </Button>
-        )}
-      </div>
+    <div className="space-y-5">
+      <DnuPageHeader
+        title="Trạm Soát Vé QR Hội Trường"
+        tags={
+          <Tag color="success" bordered={false}>
+            <Badge status="processing" text="Trực tuyến" />
+          </Tag>
+        }
+        subtitle="Quét mã QR vé Sinh viên hoặc Thiệp mời Đại biểu VIP (DNU-VIP-...) để đối chiếu và xác nhận cho qua cổng."
+        extra={
+          selectedEventId ? (
+            <Button
+              icon={<ReloadOutlined aria-hidden="true" />}
+              onClick={() => void loadAttendance(selectedEventId)}
+            >
+              Làm mới danh sách
+            </Button>
+          ) : undefined
+        }
+      />
 
       {/* Top Gate Control Bar */}
       <Card size="small">
@@ -819,8 +822,8 @@ export function TicketScannerDeskPage() {
         </Row>
       </Card>
 
-      {/* Main Workstation Split */}
-      <Row gutter={[20, 20]} align="top">
+      {/* Main Workstation Split (14/10 Golden Ratio) */}
+      <Row gutter={[24, 24]} align="top">
         {/* Left: Scan & Ticket Verification */}
         <Col xs={24} lg={14} className="space-y-4">
           <Card size="small">

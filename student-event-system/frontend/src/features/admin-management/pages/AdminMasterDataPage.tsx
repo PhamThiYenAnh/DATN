@@ -31,6 +31,7 @@ import {
   UnlockOutlined,
 } from '@ant-design/icons';
 import dayjs, { Dayjs } from 'dayjs';
+import { DnuPageHeader } from '@/components/ui/DnuPageHeader';
 import { adminManagementApi } from '@/features/admin-management/api';
 import {
   AdminDrlCategoryItem,
@@ -613,23 +614,19 @@ export function AdminMasterDataPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="m-0 text-xl font-bold text-gray-900 dark:text-gray-100">
-            Quản trị Danh mục Hệ thống
-          </h1>
-          <Text type="secondary" className="text-sm">
-            Cấu hình Học kỳ chốt sổ ĐRL, danh sách Khoa / Viện / Phòng ban DNU và bộ tiêu chí Điểm rèn luyện.
-          </Text>
-        </div>
-        <Button
-          icon={<ReloadOutlined aria-hidden="true" />}
-          onClick={() => void loadAll()}
-          loading={loading}
-        >
-          Làm mới
-        </Button>
-      </div>
+      <DnuPageHeader
+        title="Quản trị Danh mục Hệ thống"
+        subtitle="Cấu hình Học kỳ chốt sổ ĐRL, danh sách Khoa / Viện / Phòng ban DNU và bộ tiêu chí Điểm rèn luyện."
+        extra={
+          <Button
+            icon={<ReloadOutlined aria-hidden="true" />}
+            onClick={() => void loadAll()}
+            loading={loading}
+          >
+            Làm mới
+          </Button>
+        }
+      />
 
       <Card styles={{ body: { paddingTop: 8 } }}>
         <Tabs

@@ -23,6 +23,7 @@ import {
   FilePdfOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
+import { DnuPageHeader } from '@/components/ui/DnuPageHeader';
 import { appealsApi } from '@/features/appeals/api';
 import { AbsenceAppealItem, AppealStatus } from '@/features/appeals/types';
 import { toast } from '@/store/toastStore';
@@ -304,24 +305,19 @@ export function AdminAppealsPage() {
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="m-0 text-xl font-bold text-gray-900 dark:text-gray-100">
-            Xét duyệt Giải trình Vắng mặt Có phép
-          </h1>
-          <Text type="secondary" className="text-sm">
-            Đối chiếu minh chứng sinh viên nộp, duyệt chuyển trạng thái Vắng có phép để hoàn điểm uy tín hoặc từ chối kèm phản hồi.
-          </Text>
-        </div>
-        <Button
-          icon={<ReloadOutlined aria-hidden="true" />}
-          onClick={() => void loadAppeals(statusFilter)}
-          loading={loading}
-        >
-          Làm mới
-        </Button>
-      </div>
+      <DnuPageHeader
+        title="Xét duyệt Giải trình Vắng mặt Có phép"
+        subtitle="Đối chiếu minh chứng sinh viên nộp, duyệt chuyển trạng thái Vắng có phép để hoàn điểm uy tín hoặc từ chối kèm phản hồi."
+        extra={
+          <Button
+            icon={<ReloadOutlined aria-hidden="true" />}
+            onClick={() => void loadAppeals(statusFilter)}
+            loading={loading}
+          >
+            Làm mới
+          </Button>
+        }
+      />
 
       {/* Filter Toolbar */}
       <Card size="small">
@@ -358,6 +354,7 @@ export function AdminAppealsPage() {
           loading={loading}
           columns={columns}
           dataSource={filteredAppeals}
+          size="middle"
           scroll={{ x: 1120 }}
           pagination={{
             pageSize: 10,

@@ -38,6 +38,7 @@ import {
   UnlockOutlined,
   UserAddOutlined,
 } from '@ant-design/icons';
+import { DnuPageHeader } from '@/components/ui/DnuPageHeader';
 import { adminManagementApi } from '@/features/admin-management/api';
 import {
   AdminFacultyItem,
@@ -480,36 +481,31 @@ export function AdminUsersPage() {
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="m-0 text-xl font-bold text-gray-900 dark:text-gray-100">
-            Quản lý Tài khoản 4 Vai trò DNU
-          </h1>
-          <Text type="secondary" className="text-sm">
-            Quản trị tài khoản Quản trị viên CTSV, Chủ nhiệm Sự kiện, Người Soát Vé và Sinh viên DNU; hỗ trợ nhập danh sách từ Excel.
-          </Text>
-        </div>
-        <Space wrap>
-          <Button
-            icon={<FileExcelOutlined aria-hidden="true" />}
-            onClick={() => {
-              setImportFile(null);
-              setImportResult(null);
-              setImportModalOpen(true);
-            }}
-          >
-            Nhập Excel Sinh viên
-          </Button>
-          <Button
-            type="primary"
-            icon={<UserAddOutlined aria-hidden="true" />}
-            onClick={openCreateDrawer}
-          >
-            Tạo tài khoản
-          </Button>
-        </Space>
-      </div>
+      <DnuPageHeader
+        title="Quản lý Tài khoản 4 Vai trò DNU"
+        subtitle="Quản trị tài khoản Quản trị viên CTSV, Chủ nhiệm Sự kiện, Người Soát Vé và Sinh viên DNU; hỗ trợ nhập danh sách từ Excel."
+        extra={
+          <>
+            <Button
+              icon={<FileExcelOutlined aria-hidden="true" />}
+              onClick={() => {
+                setImportFile(null);
+                setImportResult(null);
+                setImportModalOpen(true);
+              }}
+            >
+              Nhập Excel Sinh viên
+            </Button>
+            <Button
+              type="primary"
+              icon={<UserAddOutlined aria-hidden="true" />}
+              onClick={openCreateDrawer}
+            >
+              Tạo tài khoản
+            </Button>
+          </>
+        }
+      />
 
       {/* Event-Scoped Permission Architecture Reminder */}
       <Alert
@@ -607,6 +603,7 @@ export function AdminUsersPage() {
           loading={loading}
           columns={userColumns}
           dataSource={users}
+          size="middle"
           scroll={{ x: 1080 }}
           pagination={{
             current: page,

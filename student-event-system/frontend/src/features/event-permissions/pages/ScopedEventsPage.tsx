@@ -7,8 +7,9 @@ import {
   ScanOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
-import { Badge, Button, Card, Empty, Space, Table, Tag, Typography } from 'antd';
+import { Badge, Button, Card, Empty, Space, Table, Tag, Typography, theme } from 'antd';
 import type { TableColumnsType } from 'antd';
+import { DnuPageHeader } from '@/components/ui/DnuPageHeader';
 import { eventPermissionsApi } from '@/features/event-permissions/api';
 import {
   EVENT_PERMISSION_META,
@@ -19,9 +20,10 @@ import { toast } from '@/store/toastStore';
 import { formatDateTime } from '@/utils/formatDate';
 import { getEventStatusLabel } from '@/utils/labels';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 export function ScopedEventsPage() {
+  const { token } = theme.useToken();
   const [items, setItems] = useState<ScopedEventSummaryItem[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -55,35 +57,55 @@ export function ScopedEventsPage() {
     {
       title: 'Sự kiện & Vai trò được giao',
       key: 'event',
-      render: (_, { event: ev, staffRoleLabel }) => (
-        <div className="min-w-[240px] space-y-1">
-          <Space size={6} wrap>
-            <Tag color="orange" bordered={false} style={{ marginInlineEnd: 0, fontWeight: 600 }}>
-              {staffRoleLabel || 'Nhân sự sự kiện'}
-            </Tag>
-            <Badge
-              status={ev.status === 'Approved' ? 'success' : 'default'}
-              text={<Text type="secondary" style={{ fontSize: 12 }}>{getEventStatusLabel(ev.status)}</Text>}
-            />
-            {(ev.vipCapacity ?? 0) > 0 ? (
-              <Tag
-                color="gold"
-                bordered={false}
-                icon={<CrownOutlined aria-hidden="true" />}
-                style={{ marginInlineEnd: 0, fontSize: 11 }}
-              >
-                VIP {ev.vipOccupiedCount ?? 0}/{ev.vipCapacity}
+      render: (_, { event: ev, staffRoleLabel, myEffectivePermissions }) => {
+        const canManageCenter =
+          hasEventPermission(myEffectivePermissions, 'ManageRegistrationsAndAppeals') ||
+          hasEventPermission(myEffectivePermissions, 'ManageVip') ||
+          hasEventPermission(myEffectivePermissions, 'ManagePermissions');
+        return (
+          <div className="min-w-[250px] space-y-1">
+            <Space size={6} wrap>
+              <Tag color="orange" bordered={false} style={{ marginInlineEnd: 0, fontWeight: 600 }}>
+                {staffRoleLabel || 'Nhân sự sự kiện'}
               </Tag>
-            ) : null}
-          </Space>
-          <Text strong style={{ display: 'block', fontSize: 14 }}>
-            {ev.title}
-          </Text>
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            {ev.facultyName}
-          </Text>
-        </div>
-      ),
+              <Badge
+                status={ev.status === 'Approved' ? 'success' : 'default'}
+                text={
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    {getEventStatusLabel(ev.status)}
+                  </Text>
+                }
+              />
+              {(ev.vipCapacity ?? 0) > 0 ? (
+                <Tag
+                  color="gold"
+                  bordered={false}
+                  icon={<CrownOutlined aria-hidden="true" />}
+                  style={{ marginInlineEnd: 0, fontSize: 11 }}
+                >
+                  VIP {ev.vipOccupiedCount ?? 0}/{ev.vipCapacity}
+                </Tag>
+              ) : null}
+            </Space>
+            {canManageCenter ? (
+              <Link
+                to={`/scoped-events/${ev.id}/manage`}
+                className="block text-[14px] font-semibold no-underline hover:underline"
+                style={{ color: token.colorText }}
+              >
+                {ev.title}
+              </Link>
+            ) : (
+              <Text strong style={{ display: 'block', fontSize: 14 }}>
+                {ev.title}
+              </Text>
+            )}
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {ev.facultyName}
+            </Text>
+          </div>
+        );
+      },
     },
     {
       title: 'Thời gian & Địa điểm',
@@ -159,18 +181,15 @@ export function ScopedEventsPage() {
 
   return (
     <div className="space-y-5">
-      <div className="space-y-1">
-        <Space size={8} align="center">
-          <SafetyOutlined aria-hidden="true" style={{ fontSize: 20, color: '#F36F21' }} />
-          <Title level={3} style={{ margin: 0, fontWeight: 700 }}>
-            Sự kiện được phân quyền
-          </Title>
-        </Space>
-        <Text type="secondary" style={{ display: 'block', fontSize: 13.5 }}>
-          Danh sách các sự kiện Ban tổ chức đã giao nhiệm vụ cô lập cho bạn. Các nút tác nghiệp hiển
-          thị đúng theo phạm vi quyền của từng sự kiện.
-        </Text>
-      </div>
+      <DnuPageHeader
+        title="Sự kiện được phân quyền"
+        tags={
+          <Tag color="orange" bordered={false} icon={<SafetyOutlined aria-hidden="true" />}>
+            {items.length} nhiệm vụ
+          </Tag>
+        }
+        subtitle="Danh sách các sự kiện Ban tổ chức đã giao nhiệm vụ cô lập cho bạn. Các nút tác nghiệp hiển thị đúng theo phạm vi quyền của từng sự kiện."
+      />
 
       <Card styles={{ body: { padding: 0 } }}>
         <Table<ScopedEventSummaryItem>
@@ -179,7 +198,7 @@ export function ScopedEventsPage() {
           columns={columns}
           dataSource={items}
           pagination={items.length > 10 ? { pageSize: 10, showSizeChanger: false } : false}
-          scroll={{ x: 900 }}
+          scroll={{ x: 1040 }}
           size="middle"
           locale={{
             emptyText: (

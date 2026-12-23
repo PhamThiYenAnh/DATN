@@ -26,6 +26,7 @@ import {
   theme,
 } from 'antd';
 import type { DescriptionsProps, TableColumnsType, TimelineItemProps } from 'antd';
+import { DnuPageHeader } from '@/components/ui/DnuPageHeader';
 import { eventsApi } from '@/features/events/api';
 import { EventApprovalAction, EventDetail, EventSummary } from '@/features/events/types';
 import { toast } from '@/store/toastStore';
@@ -357,15 +358,15 @@ export function AdminApprovalsPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <Title level={3} style={{ margin: 0, fontWeight: 700 }}>
-          Phê duyệt Đề xuất Sự kiện
-        </Title>
-        <Text type="secondary" style={{ fontSize: 13.5 }}>
-          Kiểm tra tờ trình đề xuất, cảnh báo trùng lịch địa điểm và lịch sử xét duyệt trước khi
-          công bố cho sinh viên.
-        </Text>
-      </div>
+      <DnuPageHeader
+        title="Phê duyệt Đề xuất Sự kiện"
+        tags={
+          <Tag color={events.length > 0 ? 'warning' : 'success'} bordered={false}>
+            {events.length} đề xuất chờ duyệt
+          </Tag>
+        }
+        subtitle="Kiểm tra tờ trình đề xuất, cảnh báo trùng lịch địa điểm và lịch sử xét duyệt trước khi công bố cho sinh viên."
+      />
 
       {lastWarnings.length > 0 ? (
         <Alert
@@ -392,7 +393,7 @@ export function AdminApprovalsPage() {
           columns={columns}
           dataSource={events}
           pagination={events.length > 10 ? { pageSize: 10, showSizeChanger: false } : false}
-          scroll={{ x: 880 }}
+          scroll={{ x: 1040 }}
           size="middle"
           locale={{
             emptyText: (

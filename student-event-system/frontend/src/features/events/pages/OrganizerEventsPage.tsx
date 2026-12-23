@@ -33,7 +33,6 @@ import {
   InputNumber,
   Modal,
   Row,
-  Segmented,
   Select,
   Space,
   Spin,
@@ -45,6 +44,7 @@ import {
 } from 'antd';
 import type { MenuProps, TableColumnsType } from 'antd';
 import dayjs, { Dayjs } from 'dayjs';
+import { DnuPageHeader } from '@/components/ui/DnuPageHeader';
 import { EventLocationMap } from '@/components/ui/EventLocationMap';
 import { drlApi } from '@/features/drl/api';
 import { SemesterItem } from '@/features/drl/types';
@@ -65,7 +65,7 @@ import { DEFAULT_CAMPUS_COORDS } from '@/utils/geo';
 import { getEventStatusLabel } from '@/utils/labels';
 import { useDebounce } from '@/utils/useDebounce';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 type StatusFilterKey = 'ALL' | EventStatus;
 
@@ -79,16 +79,6 @@ const STATUS_BADGE_META: Record<
   Rejected: { color: 'error', badgeStatus: 'error' },
   Cancelled: { color: 'default', badgeStatus: 'default' },
   Completed: { color: 'blue', badgeStatus: 'processing' },
-};
-
-const STATUS_LABELS: Record<StatusFilterKey, string> = {
-  ALL: 'Tất cả',
-  Draft: 'Bản nháp',
-  Pending: 'Chờ duyệt',
-  Approved: 'Đã duyệt',
-  Rejected: 'Bị từ chối',
-  Completed: 'Hoàn thành',
-  Cancelled: 'Đã hủy',
 };
 
 interface EventDrawerFormValues {
@@ -496,27 +486,34 @@ export function OrganizerEventsPage() {
     );
   }, [assignableScanners, scannerSearch]);
 
-  const statusSegmentOptions = useMemo(
-    () =>
-      (['ALL', 'Draft', 'Pending', 'Approved', 'Completed', 'Rejected', 'Cancelled'] as const).map(
-        (key) => ({
-          value: key,
-          label: `${STATUS_LABELS[key]} (${countByStatus[key] ?? 0})`,
-        })
-      ),
-    [countByStatus]
-  );
+  const statusCards: Array<{ key: StatusFilterKey; label: string; count: number; accent?: string }> =
+    useMemo(
+      () => [
+        { key: 'ALL', label: 'Tất cả', count: countByStatus.ALL ?? 0 },
+        { key: 'Approved', label: 'Đang mở', count: countByStatus.Approved ?? 0, accent: '#16A34A' },
+        { key: 'Pending', label: 'Chờ duyệt', count: countByStatus.Pending ?? 0, accent: '#D97706' },
+        { key: 'Draft', label: 'Bản nháp', count: countByStatus.Draft ?? 0, accent: '#6B7280' },
+        { key: 'Completed', label: 'Hoàn thành', count: countByStatus.Completed ?? 0, accent: '#0284C7' },
+        { key: 'Rejected', label: 'Từ chối', count: countByStatus.Rejected ?? 0, accent: '#DC2626' },
+        { key: 'Cancelled', label: 'Đã hủy', count: countByStatus.Cancelled ?? 0, accent: '#9CA3AF' },
+      ],
+      [countByStatus]
+    );
 
   const columns: TableColumnsType<EventSummary> = [
     {
       title: 'Sự kiện & Đơn vị',
       key: 'event',
       render: (_, ev) => (
-        <div className="min-w-[230px] space-y-1">
+        <div className="min-w-[250px] space-y-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <Text strong style={{ fontSize: 13.5 }}>
+            <Link
+              to={`${routePrefix}/events/${ev.id}/registrations`}
+              className="text-[13.5px] font-semibold no-underline hover:underline"
+              style={{ color: token.colorText }}
+            >
               {ev.title}
-            </Text>
+            </Link>
           </div>
           <Space size={6} wrap>
             <Text type="secondary" style={{ fontSize: 12 }}>
@@ -616,7 +613,7 @@ export function OrganizerEventsPage() {
     {
       title: 'Thao tác',
       key: 'actions',
-      width: 210,
+      width: 270,
       align: 'right',
       render: (_, ev) => {
         const isDraftOrRejected = ev.status === 'Draft' || ev.status === 'Rejected';
@@ -636,42 +633,98 @@ export function OrganizerEventsPage() {
         const canOpenManageHub = canManageRegs || canManageVip || canManagePermissions;
 
         let primaryAction: React.ReactNode = null;
-        if (isDraftOrRejected && canEdit) {
-          primaryAction = (
-            <Button
-              type="primary"
-              size="small"
-              icon={<SendOutlined aria-hidden="true" />}
-              loading={submittingId === ev.id}
-              onClick={() => void handleSubmitForApproval(ev)}
-            >
-              Gửi duyệt
-            </Button>
-          );
-        } else if (isApproved && canOpenManageHub) {
-          primaryAction = (
-            <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
-              <Button type="primary" size="small" icon={<TeamOutlined aria-hidden="true" />}>
-                Điều hành
+        let secondaryAction: React.ReactNode = null;
+
+        if (isApproved) {
+          if (canOpenManageHub) {
+            primaryAction = (
+              <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
+                <Button type="primary" size="small" icon={<TeamOutlined aria-hidden="true" />}>
+                  Điều hành
+                </Button>
+              </Link>
+            );
+          }
+          if (canProjectQr) {
+            secondaryAction = (
+              <Link to={`${routePrefix}/events/${ev.id}/live-qr`}>
+                <Button size="small" icon={<QrcodeOutlined aria-hidden="true" />}>
+                  Chiếu QR
+                </Button>
+              </Link>
+            );
+          }
+        } else if (isDraftOrRejected) {
+          if (canEdit) {
+            primaryAction = (
+              <Button
+                type="primary"
+                size="small"
+                icon={<SendOutlined aria-hidden="true" />}
+                loading={submittingId === ev.id}
+                onClick={() => void handleSubmitForApproval(ev)}
+              >
+                Gửi duyệt
               </Button>
-            </Link>
-          );
-        } else if (isCompleted && canManageRegs) {
-          primaryAction = (
-            <Button
-              type="primary"
-              size="small"
-              icon={<DownloadOutlined aria-hidden="true" />}
-              onClick={() => void handleExportExcel(ev.id, ev.title)}
-            >
-              Xuất ĐRL
-            </Button>
-          );
+            );
+            secondaryAction = (
+              <Button
+                size="small"
+                icon={<EditOutlined aria-hidden="true" />}
+                onClick={() => void openEditDrawer(ev.id)}
+              >
+                Sửa
+              </Button>
+            );
+          }
+        } else if (isPending) {
+          if (canOpenManageHub) {
+            primaryAction = (
+              <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
+                <Button size="small" icon={<TeamOutlined aria-hidden="true" />}>
+                  Điều hành
+                </Button>
+              </Link>
+            );
+          }
+          if (canEdit) {
+            secondaryAction = (
+              <Button
+                size="small"
+                icon={<EditOutlined aria-hidden="true" />}
+                onClick={() => void openEditDrawer(ev.id)}
+              >
+                Sửa
+              </Button>
+            );
+          }
+        } else if (isCompleted) {
+          if (canManageRegs) {
+            primaryAction = (
+              <Button
+                type="primary"
+                size="small"
+                icon={<DownloadOutlined aria-hidden="true" />}
+                onClick={() => void handleExportExcel(ev.id, ev.title)}
+              >
+                Xuất ĐRL
+              </Button>
+            );
+          }
+          if (canOpenManageHub) {
+            secondaryAction = (
+              <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
+                <Button size="small" icon={<TeamOutlined aria-hidden="true" />}>
+                  Điều hành
+                </Button>
+              </Link>
+            );
+          }
         } else if (canOpenManageHub) {
           primaryAction = (
             <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
               <Button size="small" icon={<TeamOutlined aria-hidden="true" />}>
-                Quản lý
+                Điều hành
               </Button>
             </Link>
           );
@@ -679,24 +732,6 @@ export function OrganizerEventsPage() {
 
         const menuItems: MenuProps['items'] = [];
 
-        if (isApproved && canProjectQr) {
-          menuItems.push({
-            key: 'live-qr',
-            icon: <QrcodeOutlined aria-hidden="true" />,
-            label: <Link to={`${routePrefix}/events/${ev.id}/live-qr`}>Chiếu QR Hội trường</Link>,
-          });
-        }
-        if ((isCompleted || isPending) && canOpenManageHub) {
-          menuItems.push({
-            key: 'manage',
-            icon: <TeamOutlined aria-hidden="true" />,
-            label: (
-              <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
-                Trung tâm Điều hành &amp; Phân quyền
-              </Link>
-            ),
-          });
-        }
         if (!isCancelled && !isCompleted && canManagePermissions) {
           menuItems.push({
             key: 'assign-scanners',
@@ -705,7 +740,7 @@ export function OrganizerEventsPage() {
             onClick: () => void openScannerAssignModal(ev),
           });
         }
-        if ((isDraftOrRejected || isPending || isApproved) && canEdit) {
+        if (isApproved && canEdit) {
           menuItems.push({
             key: 'edit',
             icon: <EditOutlined aria-hidden="true" />,
@@ -729,7 +764,7 @@ export function OrganizerEventsPage() {
           });
         }
         if ((isDraftOrRejected || isPending || isApproved) && canEdit) {
-          menuItems.push({ type: 'divider' });
+          if (menuItems.length > 0) menuItems.push({ type: 'divider' });
           menuItems.push({
             key: 'cancel',
             icon: <StopOutlined aria-hidden="true" />,
@@ -745,6 +780,7 @@ export function OrganizerEventsPage() {
         return (
           <Space size={6}>
             {primaryAction}
+            {secondaryAction}
             {menuItems.length > 0 ? (
               <Dropdown menu={{ items: menuItems }} trigger={['click']} placement="bottomRight">
                 <Button
@@ -762,39 +798,77 @@ export function OrganizerEventsPage() {
 
   return (
     <div className="space-y-5">
-      {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Title level={3} style={{ margin: 0, fontWeight: 700 }}>
-            {isAdmin ? 'Quản lý & Phân công Sự kiện' : 'Sự kiện phụ trách'}
-          </Title>
-          <Text type="secondary" style={{ fontSize: 13.5 }}>
-            {isAdmin
-              ? 'Tạo sự kiện cấp Trường / Khoa, phân công Chủ nhiệm Sự kiện, bố trí Người Soát Vé và xuất báo cáo ĐRL.'
-              : 'Quản lý sự kiện được phân công, bố trí Người Soát Vé, chiếu QR động 30s và xuất báo cáo ĐRL.'}
-          </Text>
-        </div>
+      {/* Standardized Enterprise Page Header */}
+      <DnuPageHeader
+        title={isAdmin ? 'Quản lý sự kiện' : 'Sự kiện phụ trách'}
+        subtitle={
+          isAdmin
+            ? 'Tạo sự kiện cấp Trường / Khoa, phân công Chủ nhiệm Sự kiện, bố trí Người Soát Vé và xuất báo cáo ĐRL.'
+            : 'Quản lý sự kiện được phân công, bố trí Người Soát Vé, chiếu QR động 30s và xuất báo cáo ĐRL.'
+        }
+        extra={
+          <Button
+            type="primary"
+            size="middle"
+            icon={<PlusOutlined aria-hidden="true" />}
+            onClick={openCreateDrawer}
+          >
+            {isAdmin ? 'Tạo & Phân công sự kiện' : 'Đề xuất sự kiện mới'}
+          </Button>
+        }
+      />
 
-        <Button
-          type="primary"
-          icon={<PlusOutlined aria-hidden="true" />}
-          onClick={openCreateDrawer}
-        >
-          {isAdmin ? 'Tạo & Phân công sự kiện' : 'Đề xuất sự kiện mới'}
-        </Button>
+      {/* Interactive Status Filter Strip */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 xl:grid-cols-7">
+        {statusCards.map((item) => {
+          const isSelected = statusFilter === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setStatusFilter(item.key)}
+              aria-pressed={isSelected}
+              className="flex cursor-pointer flex-col items-start justify-between rounded-lg px-3.5 py-2.5 text-left transition-colors"
+              style={{
+                background: isSelected ? token.colorPrimaryBg : token.colorBgContainer,
+                border: `1px solid ${isSelected ? token.colorPrimary : token.colorBorderSecondary}`,
+              }}
+            >
+              <span
+                className="text-xs font-medium"
+                style={{ color: isSelected ? token.colorPrimary : token.colorTextSecondary }}
+              >
+                {item.label}
+              </span>
+              <span
+                className="mt-1 text-xl font-bold leading-none tabular-nums"
+                style={{
+                  color: isSelected
+                    ? token.colorPrimary
+                    : item.accent ?? token.colorText,
+                }}
+              >
+                {item.count}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Filter Bar */}
-      <Card size="small" styles={{ body: { padding: 14 } }}>
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <Input.Search
-              allowClear
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Tìm theo tên sự kiện, Khoa hoặc Chủ nhiệm..."
-              style={{ maxWidth: 380 }}
-            />
+      {/* Compact Search Bar */}
+      <Card size="small" styles={{ body: { padding: 12 } }}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Input.Search
+            allowClear
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Tìm theo tên sự kiện, Khoa hoặc Chủ nhiệm..."
+            style={{ maxWidth: 420 }}
+          />
+          <Space size={8}>
+            <Text type="secondary" className="text-xs tabular-nums">
+              Hiển thị <strong>{filteredEvents.length}</strong> / {events.length} sự kiện
+            </Text>
             {searchInput || statusFilter !== 'ALL' ? (
               <Button
                 type="link"
@@ -804,18 +878,10 @@ export function OrganizerEventsPage() {
                   setStatusFilter('ALL');
                 }}
               >
-                Xóa bộ lọc ({filteredEvents.length}/{events.length})
+                Xóa bộ lọc
               </Button>
             ) : null}
-          </div>
-
-          <div className="overflow-x-auto pb-0.5">
-            <Segmented<StatusFilterKey>
-              value={statusFilter}
-              onChange={(val) => setStatusFilter(val)}
-              options={statusSegmentOptions}
-            />
-          </div>
+          </Space>
         </div>
       </Card>
 
@@ -835,7 +901,7 @@ export function OrganizerEventsPage() {
                 }
               : false
           }
-          scroll={{ x: 960 }}
+          scroll={{ x: 1080 }}
           size="middle"
           locale={{
             emptyText: (

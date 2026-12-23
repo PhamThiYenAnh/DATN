@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   AimOutlined,
-  ArrowLeftOutlined,
   BankOutlined,
   CalendarOutlined,
   ControlOutlined,
@@ -39,6 +38,7 @@ import {
   theme,
 } from 'antd';
 import type { DescriptionsProps, MenuProps, TabsProps } from 'antd';
+import { DnuPageHeader } from '@/components/ui/DnuPageHeader';
 import { EventCover } from '@/components/ui/EventCover';
 import { EventLocationMap, StudentMapPosition } from '@/components/ui/EventLocationMap';
 import { hasEventPermission } from '@/features/event-permissions/types';
@@ -52,7 +52,7 @@ import { buildGoogleCalendarUrl, downloadEventIcs } from '@/utils/calendarExport
 import { formatDateTime } from '@/utils/formatDate';
 import { getRegistrationStatusLabel } from '@/utils/labels';
 
-const { Title, Text, Paragraph } = Typography;
+const { Text, Paragraph } = Typography;
 
 const EVENT_STATUS_META: Record<EventStatus, { label: string; color: string }> = {
   Draft: { label: 'Bản nháp', color: 'default' },
@@ -490,6 +490,7 @@ export function EventDetailPage() {
                 type="primary"
                 size="large"
                 block
+                style={{ height: 44, fontSize: 15, fontWeight: 700 }}
                 loading={submitting}
                 onClick={() => void handleRegister()}
               >
@@ -505,6 +506,7 @@ export function EventDetailPage() {
                   type="primary"
                   size="large"
                   block
+                  style={{ height: 44, fontSize: 15, fontWeight: 700 }}
                   icon={<QrcodeOutlined aria-hidden="true" />}
                   onClick={() => setTicketModalOpen(true)}
                 >
@@ -606,28 +608,49 @@ export function EventDetailPage() {
   );
 
   return (
-    <div className="space-y-4">
-      <div>
-        <Button
-          type="text"
-          size="small"
-          icon={<ArrowLeftOutlined aria-hidden="true" />}
-          onClick={() => navigate(isStaff ? `${staffPrefix}/events` : '/events')}
-          style={{ paddingInline: 4 }}
-        >
-          {isStaff ? 'Quay lại Quản lý sự kiện' : 'Quay lại danh sách sự kiện'}
-        </Button>
-      </div>
+    <div className="space-y-5">
+      <DnuPageHeader
+        onBack={() => navigate(isStaff ? `${staffPrefix}/events` : '/events')}
+        backLabel={isStaff ? 'Quay lại Quản lý sự kiện' : 'Quay lại danh sách sự kiện'}
+        title={event.title}
+        tags={
+          <>
+            <Tag color={statusMeta.color} bordered={false} style={{ marginInlineEnd: 0 }}>
+              {statusMeta.label}
+            </Tag>
+            <Tag color="orange" bordered={false} style={{ marginInlineEnd: 0, fontWeight: 600 }}>
+              +{event.drlPoints} điểm RL
+            </Tag>
+            <Tag bordered={false} style={{ marginInlineEnd: 0 }}>
+              {event.drlCategoryName}
+            </Tag>
+            {event.semesterCode ? (
+              <Tag color="blue" bordered={false} style={{ marginInlineEnd: 0 }}>
+                HK {event.semesterCode}
+              </Tag>
+            ) : null}
+            {event.currentUserTicketTier === 'Vip' ? (
+              <Tag
+                color="gold"
+                icon={<CrownOutlined aria-hidden="true" />}
+                style={{ marginInlineEnd: 0, fontWeight: 600 }}
+              >
+                ★ VÉ VIP{event.currentUserSeatLabel ? ` · ${event.currentUserSeatLabel}` : ''}
+              </Tag>
+            ) : null}
+          </>
+        }
+      />
 
       <Row gutter={[24, 24]} align="top">
         {/* Left Main Content Column */}
         <Col xs={24} lg={16}>
-          <Space direction="vertical" size={16} style={{ width: '100%' }}>
+          <Space direction="vertical" size={20} style={{ width: '100%' }}>
             <Card
               styles={{ body: { padding: 20 } }}
               cover={
                 <div
-                  className="aspect-video max-h-[340px] w-full overflow-hidden"
+                  className="aspect-video max-h-[360px] w-full overflow-hidden"
                   style={{ background: token.colorBgLayout }}
                 >
                   <EventCover
@@ -641,48 +664,12 @@ export function EventDetailPage() {
                 </div>
               }
             >
-              <div className="space-y-4">
-                <Space size={[6, 6]} wrap>
-                  <Tag color={statusMeta.color} bordered={false} style={{ marginInlineEnd: 0 }}>
-                    {statusMeta.label}
-                  </Tag>
-                  <Tag
-                    color="orange"
-                    bordered={false}
-                    style={{ marginInlineEnd: 0, fontWeight: 600 }}
-                  >
-                    +{event.drlPoints} điểm RL
-                  </Tag>
-                  <Tag bordered={false} style={{ marginInlineEnd: 0 }}>
-                    {event.drlCategoryName}
-                  </Tag>
-                  {event.semesterCode ? (
-                    <Tag color="blue" bordered={false} style={{ marginInlineEnd: 0 }}>
-                      HK {event.semesterCode}
-                    </Tag>
-                  ) : null}
-                  {event.currentUserTicketTier === 'Vip' ? (
-                    <Tag
-                      color="gold"
-                      icon={<CrownOutlined aria-hidden="true" />}
-                      style={{ marginInlineEnd: 0, fontWeight: 600 }}
-                    >
-                      ★ VÉ VIP{event.currentUserSeatLabel ? ` · ${event.currentUserSeatLabel}` : ''}
-                    </Tag>
-                  ) : null}
-                </Space>
-
-                <Title level={2} style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>
-                  {event.title}
-                </Title>
-
-                <Descriptions
-                  bordered
-                  size="small"
-                  column={{ xs: 1, sm: 2 }}
-                  items={detailDescriptions}
-                />
-              </div>
+              <Descriptions
+                bordered
+                size="small"
+                column={{ xs: 1, sm: 2 }}
+                items={detailDescriptions}
+              />
             </Card>
 
             <Card>

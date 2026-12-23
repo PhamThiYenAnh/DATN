@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AppstoreOutlined,
+  BankOutlined,
   CalendarOutlined,
+  CrownOutlined,
   EnvironmentOutlined,
   QrcodeOutlined,
   ScheduleOutlined,
   TableOutlined,
   TeamOutlined,
-  UserOutlined,
 } from '@ant-design/icons';
 import {
   Alert,
@@ -16,7 +17,6 @@ import {
   Card,
   Col,
   DatePicker,
-  Divider,
   Empty,
   Input,
   Pagination,
@@ -34,6 +34,7 @@ import {
 } from 'antd';
 import type { TableColumnsType } from 'antd';
 import type { Dayjs } from 'dayjs';
+import { DnuPageHeader } from '@/components/ui/DnuPageHeader';
 import { CalendarDisplayEvent, EventCalendar } from '@/components/ui/EventCalendar';
 import { EventCover } from '@/components/ui/EventCover';
 import { drlApi } from '@/features/drl/api';
@@ -46,7 +47,7 @@ import { useAuthStore } from '@/store/authStore';
 import { formatDateTime } from '@/utils/formatDate';
 import { useDebounce } from '@/utils/useDebounce';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 const { RangePicker } = DatePicker;
 
 type EventViewMode = 'grid' | 'table' | 'calendar';
@@ -392,158 +393,183 @@ export function EventListPage() {
         />
       ) : null}
 
-      {/* Clean Administrative Page Header + Compact KPI Strip */}
-      <div
-        className="flex flex-col gap-4 pb-4 lg:flex-row lg:items-end lg:justify-between"
-        style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}
-      >
-        <div className="space-y-1">
-          <Title level={2} style={{ margin: 0, fontWeight: 700, fontSize: 22 }}>
-            Khám phá sự kiện sinh viên DNU
-          </Title>
-          <Text type="secondary" style={{ fontSize: 13.5 }}>
-            Tra cứu lịch hoạt động học thuật, kỹ năng, cộng đồng cấp Trường / Khoa và tích lũy Điểm
-            rèn luyện học kỳ.
-          </Text>
-        </div>
+      {/* Standardized Page Header */}
+      <DnuPageHeader
+        title="Khám phá sự kiện sinh viên DNU"
+        subtitle="Tra cứu lịch hoạt động học thuật, kỹ năng, cộng đồng cấp Trường / Khoa và tích lũy Điểm rèn luyện học kỳ."
+        extra={
+          isStudent ? (
+            <Link to="/student/checkin">
+              <Button type="primary" icon={<QrcodeOutlined aria-hidden="true" />}>
+                Quét QR Hội trường
+              </Button>
+            </Link>
+          ) : undefined
+        }
+      />
 
-        <Space
-          size={20}
-          wrap
-          split={<Divider type="vertical" style={{ height: 34 }} />}
-        >
-          <Statistic
-            title="Sự kiện đang mở"
-            value={openEventCount ?? totalCount}
-            valueStyle={{ fontSize: 20, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
-          />
-          {isStudent ? (
-            <>
+      {/* 4 Flat Bordered Stat Cards */}
+      <Row gutter={[14, 14]}>
+        <Col xs={12} lg={6}>
+          <Card size="small" styles={{ body: { padding: '14px 16px' } }}>
+            <Statistic
+              title="Sự kiện đang mở"
+              value={openEventCount ?? totalCount}
+              valueStyle={{ fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+            />
+          </Card>
+        </Col>
+        <Col xs={12} lg={6}>
+          <Card size="small" styles={{ body: { padding: '14px 16px' } }}>
+            {isStudent ? (
               <Statistic
                 title="ĐRL tích lũy HK"
                 value={studentDrlPoints ?? 0}
                 suffix="điểm"
                 valueStyle={{
-                  fontSize: 20,
+                  fontSize: 22,
                   fontWeight: 700,
                   color: token.colorPrimary,
                   fontVariantNumeric: 'tabular-nums',
                 }}
               />
+            ) : (
               <Statistic
-                title="Vé sắp tới"
-                value={myUpcomingCount}
-                valueStyle={{ fontSize: 20, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+                title="Tiêu chí ĐRL"
+                value={categories.length}
+                valueStyle={{ fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
               />
-            </>
-          ) : null}
-          <Statistic
-            title="Khoa / Đơn vị"
-            value={faculties.length}
-            valueStyle={{ fontSize: 20, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
-          />
-        </Space>
-      </div>
+            )}
+          </Card>
+        </Col>
+        <Col xs={12} lg={6}>
+          {isStudent ? (
+            <Link to="/student/registrations" className="block no-underline">
+              <Card
+                size="small"
+                hoverable
+                styles={{ body: { padding: '14px 16px' } }}
+              >
+                <div className="flex items-end justify-between gap-2">
+                  <Statistic
+                    title="Vé sắp tham dự"
+                    value={myUpcomingCount}
+                    valueStyle={{
+                      fontSize: 22,
+                      fontWeight: 700,
+                      color: token.colorSuccess,
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  />
+                  <Tag color="orange" bordered={false} style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                    Mở vé
+                  </Tag>
+                </div>
+              </Card>
+            </Link>
+          ) : (
+            <Card size="small" styles={{ body: { padding: '14px 16px' } }}>
+              <Statistic
+                title="Hiển thị trang này"
+                value={events.length}
+                valueStyle={{ fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+              />
+            </Card>
+          )}
+        </Col>
+        <Col xs={12} lg={6}>
+          <Card size="small" styles={{ body: { padding: '14px 16px' } }}>
+            <Statistic
+              title="Khoa / Đơn vị"
+              value={faculties.length}
+              valueStyle={{ fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+            />
+          </Card>
+        </Col>
+      </Row>
 
       {/* Personalized DRL Recommendations (Student only) */}
       {isStudent ? <RecommendedEventsSection limit={2} /> : null}
 
-      {/* Ant Design Filter Toolbar */}
-      <Card size="small" styles={{ body: { padding: 14 } }}>
-        <Row gutter={[10, 10]} align="middle">
-          <Col xs={24} lg={8}>
-            <Input.Search
-              allowClear
-              value={search}
-              onChange={(e) => handleSearchChange(e.target.value)}
-              onSearch={(val) => handleSearchChange(val)}
-              placeholder="Tìm theo tên sự kiện, địa điểm, đơn vị..."
-              aria-label="Tìm theo tên sự kiện, địa điểm, đơn vị"
-            />
-          </Col>
-
-          <Col xs={24} sm={12} lg={4}>
-            <Select
-              allowClear
-              style={{ width: '100%' }}
-              placeholder="Tiêu chí ĐRL"
-              value={drlCategoryId}
-              onChange={(val) => {
-                setDrlCategoryId(val);
-                setPage(1);
-              }}
-              options={categoryOptions}
-            />
-          </Col>
-
-          <Col xs={24} sm={12} lg={5}>
-            <Select
-              showSearch
-              allowClear
-              optionFilterProp="label"
-              style={{ width: '100%' }}
-              placeholder="Khoa / Đơn vị"
-              value={facultyId}
-              onChange={(val) => {
-                setFacultyId(val);
-                setPage(1);
-              }}
-              options={facultyOptions}
-            />
-          </Col>
-
-          <Col xs={24} sm={14} lg={7}>
-            <div className="flex flex-wrap items-center justify-between gap-2 lg:justify-end">
-              <RangePicker
-                format="DD/MM/YYYY"
-                value={dateRange}
-                placeholder={['Từ ngày', 'Đến ngày']}
-                onChange={(vals) => {
-                  setDateRange(vals);
-                  setPage(1);
-                }}
-                style={{ flex: 1, minWidth: 210 }}
-              />
-            </div>
-          </Col>
-        </Row>
-
-        <div
-          className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-3"
-          style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}
-        >
-          <Space size={8} wrap>
-            <Text type="secondary" style={{ fontSize: 12.5 }}>
-              Hiển thị <strong className="tabular-nums">{totalCount}</strong> sự kiện công bố
-            </Text>
-            {hasActiveFilters ? (
-              <Button type="link" size="small" onClick={resetAllFilters} style={{ paddingInline: 4 }}>
-                Xóa bộ lọc
-              </Button>
-            ) : null}
-          </Space>
-
-          <Segmented<EventViewMode>
-            value={viewMode}
-            onChange={(val) => setViewMode(val)}
-            options={[
-              {
-                value: 'grid',
-                label: 'Dạng Lưới',
-                icon: <AppstoreOutlined aria-hidden="true" />,
-              },
-              {
-                value: 'table',
-                label: 'Dạng Bảng',
-                icon: <TableOutlined aria-hidden="true" />,
-              },
-              {
-                value: 'calendar',
-                label: 'Lịch tháng',
-                icon: <ScheduleOutlined aria-hidden="true" />,
-              },
-            ]}
+      {/* Single Balanced Horizontal Filter & View Mode Toolbar */}
+      <Card size="small" styles={{ body: { padding: '12px 14px' } }}>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Input.Search
+            allowClear
+            value={search}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            onSearch={(val) => handleSearchChange(val)}
+            placeholder="Tìm theo tên sự kiện, địa điểm, đơn vị..."
+            aria-label="Tìm theo tên sự kiện, địa điểm, đơn vị"
+            style={{ flex: '1 1 240px', minWidth: 210 }}
           />
+
+          <Select
+            allowClear
+            style={{ width: 165 }}
+            placeholder="Tiêu chí ĐRL"
+            value={drlCategoryId}
+            onChange={(val) => {
+              setDrlCategoryId(val);
+              setPage(1);
+            }}
+            options={categoryOptions}
+          />
+
+          <Select
+            showSearch
+            allowClear
+            optionFilterProp="label"
+            style={{ width: 190 }}
+            placeholder="Khoa / Đơn vị"
+            value={facultyId}
+            onChange={(val) => {
+              setFacultyId(val);
+              setPage(1);
+            }}
+            options={facultyOptions}
+          />
+
+          <RangePicker
+            format="DD/MM/YYYY"
+            value={dateRange}
+            placeholder={['Từ ngày', 'Đến ngày']}
+            onChange={(vals) => {
+              setDateRange(vals);
+              setPage(1);
+            }}
+            style={{ width: 225 }}
+          />
+
+          {hasActiveFilters ? (
+            <Button type="link" size="small" onClick={resetAllFilters} style={{ paddingInline: 6 }}>
+              Xóa lọc
+            </Button>
+          ) : null}
+
+          <div className="ml-auto">
+            <Segmented<EventViewMode>
+              value={viewMode}
+              onChange={(val) => setViewMode(val)}
+              options={[
+                {
+                  value: 'grid',
+                  label: 'Dạng Lưới',
+                  icon: <AppstoreOutlined aria-hidden="true" />,
+                },
+                {
+                  value: 'table',
+                  label: 'Dạng Bảng',
+                  icon: <TableOutlined aria-hidden="true" />,
+                },
+                {
+                  value: 'calendar',
+                  label: 'Lịch tháng',
+                  icon: <ScheduleOutlined aria-hidden="true" />,
+                },
+              ]}
+            />
+          </div>
         </div>
       </Card>
 
@@ -592,13 +618,14 @@ export function EventListPage() {
 
       {/* Grid View */}
       {!loading && !error && viewMode === 'grid' && events.length > 0 ? (
-        <Row gutter={[16, 16]}>
+        <Row gutter={[20, 20]}>
           {events.map((ev) => {
             const fillPercent = Math.min(
               100,
               Math.round((ev.registeredCount / Math.max(1, ev.maxCapacity)) * 100)
             );
             const isFull = ev.availableSlots <= 0;
+            const hasVipSeats = (ev.vipCapacity ?? 0) > 0;
             const myReg = registrationByEventId.get(ev.id);
 
             return (
@@ -613,7 +640,7 @@ export function EventListPage() {
                   }}
                   styles={{
                     body: {
-                      padding: 16,
+                      padding: 0,
                       display: 'flex',
                       flexDirection: 'column',
                       flex: 1,
@@ -631,111 +658,119 @@ export function EventListPage() {
                         drlCategoryName={ev.drlCategoryName}
                         facultyName={ev.facultyName}
                       />
+                      <div className="absolute right-2.5 top-2.5 flex items-center gap-1.5">
+                        {hasVipSeats ? (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-[#D97706] px-2 py-0.5 text-[11px] font-bold text-white shadow-sm">
+                            <CrownOutlined aria-hidden="true" />
+                            ★ VIP
+                          </span>
+                        ) : null}
+                        <span className="inline-flex items-center rounded-md bg-[#F36F21] px-2 py-0.5 text-[11.5px] font-bold text-white shadow-sm tabular-nums">
+                          +{ev.drlPoints} ĐRL
+                        </span>
+                      </div>
                     </Link>
                   }
                 >
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
-                    <Link
-                      to={`/faculties/${ev.facultyId}`}
-                      className="truncate text-xs font-semibold no-underline hover:underline"
-                      style={{ color: token.colorPrimary, maxWidth: '65%' }}
-                    >
-                      {ev.facultyName}
-                    </Link>
-                    <Space size={4}>
-                      <Tag
-                        color="orange"
-                        bordered={false}
-                        style={{ marginInlineEnd: 0, fontWeight: 600 }}
-                      >
-                        +{ev.drlPoints} ĐRL
-                      </Tag>
+                  {/* Card Body: Date -> Title -> Unit & Location -> Progress */}
+                  <div className="flex flex-1 flex-col p-4">
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold tabular-nums text-[#D8530A] dark:text-[#FF944D]">
+                        <CalendarOutlined aria-hidden="true" />
+                        {formatDateTime(ev.startTime)}
+                      </span>
                       {ev.requireCheckOut ? (
                         <Tag bordered={false} style={{ marginInlineEnd: 0, fontSize: 11 }}>
                           2 lượt
                         </Tag>
                       ) : null}
-                    </Space>
-                  </div>
-
-                  <Link
-                    to={`/events/${ev.id}`}
-                    className="line-clamp-2 min-h-[42px] text-[15px] font-semibold leading-snug no-underline hover:underline"
-                    style={{ color: token.colorText }}
-                  >
-                    {ev.title}
-                  </Link>
-
-                  <div className="mt-2.5 space-y-1 text-xs">
-                    <Text
-                      type="secondary"
-                      style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5 }}
-                    >
-                      <CalendarOutlined aria-hidden="true" />
-                      <span className="tabular-nums">{formatDateTime(ev.startTime)}</span>
-                    </Text>
-                    <Text
-                      type="secondary"
-                      ellipsis
-                      style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5 }}
-                    >
-                      <EnvironmentOutlined aria-hidden="true" />
-                      <span>{ev.locationName}</span>
-                    </Text>
-                    <Text
-                      type="secondary"
-                      ellipsis
-                      style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5 }}
-                    >
-                      <UserOutlined aria-hidden="true" />
-                      <span>Chủ nhiệm: {ev.managerName}</span>
-                    </Text>
-                  </div>
-
-                  <div className="mt-auto pt-4">
-                    <div className="mb-1 flex items-center justify-between text-xs tabular-nums">
-                      <Text type="secondary" style={{ fontSize: 12 }}>
-                        <TeamOutlined aria-hidden="true" /> {ev.registeredCount}/{ev.maxCapacity} chỗ
-                      </Text>
-                      <Text
-                        type={isFull ? 'secondary' : 'success'}
-                        strong
-                        style={{ fontSize: 12 }}
-                      >
-                        {isFull ? 'Đã đầy' : `Còn ${ev.availableSlots} chỗ`}
-                      </Text>
                     </div>
 
-                    <Progress
-                      percent={fillPercent}
-                      size="small"
-                      showInfo={false}
-                      strokeColor={isFull ? token.colorWarning : token.colorPrimary}
-                    />
+                    <Link
+                      to={`/events/${ev.id}`}
+                      className="line-clamp-2 min-h-[44px] text-[15.5px] font-bold leading-snug no-underline hover:underline"
+                      style={{ color: token.colorText }}
+                    >
+                      {ev.title}
+                    </Link>
 
-                    <div className="mt-3">
-                      {isStudent ? (
-                        myReg ? (
-                          <Link to={`/events/${ev.id}`} className="block">
-                            <Button block icon={<QrcodeOutlined aria-hidden="true" />}>
-                              {myReg.status === 'Confirmed' ? 'Xem vé QR' : 'Đã đăng ký'}
-                            </Button>
-                          </Link>
-                        ) : (
-                          <Link to={`/events/${ev.id}`} className="block">
-                            <Button type={isFull ? 'default' : 'primary'} block>
-                              {isFull ? 'Vào danh sách chờ' : 'Xem & Đăng ký'}
-                            </Button>
-                          </Link>
-                        )
-                      ) : (
+                    <div className="mt-2.5 space-y-1.5 text-xs">
+                      <div className="flex items-center gap-1.5 truncate">
+                        <BankOutlined
+                          aria-hidden="true"
+                          style={{ color: token.colorTextTertiary, flexShrink: 0 }}
+                        />
+                        <Link
+                          to={`/faculties/${ev.facultyId}`}
+                          className="truncate font-medium no-underline hover:underline"
+                          style={{ color: token.colorTextSecondary }}
+                        >
+                          {ev.facultyName}
+                        </Link>
+                      </div>
+                      <div
+                        className="flex items-center gap-1.5 truncate"
+                        style={{ color: token.colorTextSecondary }}
+                      >
+                        <EnvironmentOutlined
+                          aria-hidden="true"
+                          style={{ color: token.colorTextTertiary, flexShrink: 0 }}
+                        />
+                        <span className="truncate">{ev.locationName}</span>
+                      </div>
+                    </div>
+
+                    <div className="mt-auto pt-4">
+                      <div className="mb-1 flex items-center justify-between text-xs tabular-nums">
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                          <TeamOutlined aria-hidden="true" /> {ev.registeredCount}/{ev.maxCapacity} chỗ
+                        </Text>
+                        <Text
+                          type={isFull ? 'secondary' : 'success'}
+                          strong
+                          style={{ fontSize: 12 }}
+                        >
+                          {isFull ? 'Đã đầy' : `Còn ${ev.availableSlots} chỗ`}
+                        </Text>
+                      </div>
+                      <Progress
+                        percent={fillPercent}
+                        size="small"
+                        showInfo={false}
+                        strokeColor={isFull ? token.colorWarning : token.colorPrimary}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Separated Action Footer */}
+                  <div
+                    className="px-4 py-3"
+                    style={{
+                      borderTop: `1px solid ${token.colorBorderSecondary}`,
+                      background: token.colorBgLayout,
+                    }}
+                  >
+                    {isStudent ? (
+                      myReg ? (
                         <Link to={`/events/${ev.id}`} className="block">
-                          <Button type="primary" block>
-                            Xem chi tiết
+                          <Button block size="middle" icon={<QrcodeOutlined aria-hidden="true" />}>
+                            {myReg.status === 'Confirmed' ? 'Xem vé QR' : 'Đã đăng ký'}
                           </Button>
                         </Link>
-                      )}
-                    </div>
+                      ) : (
+                        <Link to={`/events/${ev.id}`} className="block">
+                          <Button type={isFull ? 'default' : 'primary'} size="middle" block>
+                            {isFull ? 'Vào danh sách chờ' : 'Đăng ký ngay'}
+                          </Button>
+                        </Link>
+                      )
+                    ) : (
+                      <Link to={`/events/${ev.id}`} className="block">
+                        <Button type="primary" size="middle" block>
+                          Chi tiết sự kiện
+                        </Button>
+                      </Link>
+                    )}
                   </div>
                 </Card>
               </Col>
@@ -753,7 +788,7 @@ export function EventListPage() {
             columns={tableColumns}
             dataSource={events}
             pagination={false}
-            scroll={{ x: 760 }}
+            scroll={{ x: 960 }}
             size="middle"
           />
         </Card>

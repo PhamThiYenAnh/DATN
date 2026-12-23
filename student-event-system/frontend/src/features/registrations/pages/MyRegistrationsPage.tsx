@@ -30,6 +30,7 @@ import {
   theme,
 } from 'antd';
 import type { TabsProps } from 'antd';
+import { DnuPageHeader } from '@/components/ui/DnuPageHeader';
 import { CalendarDisplayEvent, EventCalendar } from '@/components/ui/EventCalendar';
 import { SubmitAppealModal } from '@/features/appeals/components/SubmitAppealModal';
 import { certificatesApi } from '@/features/certificates/api';
@@ -40,7 +41,7 @@ import { RegistrationItem, RegistrationStatus } from '@/features/registrations/t
 import { toast } from '@/store/toastStore';
 import { formatDateTime } from '@/utils/formatDate';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 type TabKey = 'upcoming' | 'waitlist' | 'history';
 
@@ -220,34 +221,28 @@ export function MyRegistrationsPage() {
 
   return (
     <div className="space-y-5">
-      {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Title level={3} style={{ margin: 0, fontWeight: 700 }}>
-            Vé sự kiện của tôi
-          </Title>
-          <Text type="secondary" style={{ fontSize: 13.5 }}>
-            Quản lý vé điện tử QR xuất trình tại cổng hội trường, vị trí hàng chờ và lịch sử tham dự.
-          </Text>
-        </div>
-
-        <Segmented<'list' | 'calendar'>
-          value={viewMode}
-          onChange={(val) => setViewMode(val)}
-          options={[
-            {
-              value: 'list',
-              label: 'Danh sách',
-              icon: <BarsOutlined aria-hidden="true" />,
-            },
-            {
-              value: 'calendar',
-              label: 'Thời khóa biểu',
-              icon: <ScheduleOutlined aria-hidden="true" />,
-            },
-          ]}
-        />
-      </div>
+      <DnuPageHeader
+        title="Vé sự kiện của tôi"
+        subtitle="Quản lý vé điện tử QR xuất trình tại cổng hội trường, vị trí hàng chờ và lịch sử tham dự."
+        extra={
+          <Segmented<'list' | 'calendar'>
+            value={viewMode}
+            onChange={(val) => setViewMode(val)}
+            options={[
+              {
+                value: 'list',
+                label: 'Danh sách',
+                icon: <BarsOutlined aria-hidden="true" />,
+              },
+              {
+                value: 'calendar',
+                label: 'Thời khóa biểu',
+                icon: <ScheduleOutlined aria-hidden="true" />,
+              },
+            ]}
+          />
+        }
+      />
 
       {viewMode === 'calendar' ? (
         <EventCalendar

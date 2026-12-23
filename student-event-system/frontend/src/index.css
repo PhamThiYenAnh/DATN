@@ -20,16 +20,21 @@
   --dnu-orange-800: #b84308;
   --dnu-orange-900: #782e0e;
 
-  --neutral-canvas: #f5f7fa;
+  --neutral-canvas: #f4f6f9;
   --neutral-surface: #ffffff;
   --neutral-subtle: #f8fafc;
   --neutral-hover: #f1f5f9;
   --neutral-border: #e5e7eb;
-  --neutral-border-secondary: #edf0f4;
+  --neutral-border-secondary: #eaeef4;
   --neutral-border-strong: #d1d5db;
   --neutral-ink: #111827;
   --neutral-ink-secondary: #4b5563;
   --neutral-ink-muted: #6b7280;
+
+  /* Architectural Dark-Slate Sidebar Tokens */
+  --sidebar-bg: #111827;
+  --sidebar-border: #1f2937;
+  --sidebar-card-bg: rgba(255, 255, 255, 0.04);
 
   /* Layer 2: Semantic Tokens (Light Mode — Enterprise Academic) */
   --color-primary: var(--dnu-orange-500);
@@ -84,6 +89,10 @@
   --surface-subtle: #1e222b;
   --surface-hover: #252a36;
 
+  --sidebar-bg: #0b0e14;
+  --sidebar-border: #1f2937;
+  --sidebar-card-bg: rgba(255, 255, 255, 0.035);
+
   --border-panel: #282d37;
   --border-card: #282d37;
   --border-input: #363c4a;
@@ -98,10 +107,10 @@
   --hero-title: #f3f4f6;
   --hero-desc: #9ca3af;
 
-  --nav-active-bg: rgba(243, 111, 33, 0.16);
-  --nav-active-fg: #ff944d;
+  --nav-active-bg: rgba(243, 111, 33, 0.18);
+  --nav-active-fg: #ff853d;
 
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.34);
 }
 
 @layer tailwind-base {
@@ -124,7 +133,6 @@
   }
 }
 
-/* Override legacy utility classes on <body> so the Enterprise neutral canvas always applies */
 body {
   background-color: var(--surface-canvas) !important;
   color: var(--text-primary) !important;
@@ -134,27 +142,84 @@ body {
   color-scheme: dark;
 }
 
-/* Crisp enterprise active indicator bar for Ant Design vertical sidebar menu */
-.dnu-portal-menu.ant-menu-inline .ant-menu-item-selected::after,
-.dnu-portal-menu.ant-menu-vertical .ant-menu-item-selected::after {
-  opacity: 1;
-  transform: scaleY(1);
+/* Dark-Slate Architectural Sidebar Menu Styling */
+.dnu-dark-sidebar-menu.ant-menu-dark {
+  background: transparent !important;
 }
 
-.dnu-portal-menu .ant-menu-item {
+.dnu-dark-sidebar-menu .ant-menu-item {
+  position: relative;
   font-weight: 500;
+  font-size: 13.5px;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
-.dnu-portal-menu .ant-menu-item-selected {
-  font-weight: 600;
+.dnu-dark-sidebar-menu .ant-menu-item .ant-menu-item-icon {
+  font-size: 17px !important;
+  color: #9ca3af;
+  transition: color 150ms ease;
 }
 
-.dnu-portal-menu .ant-menu-item-group-title {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  padding-top: 12px;
-  padding-bottom: 6px;
+.dnu-dark-sidebar-menu .ant-menu-item:hover .ant-menu-item-icon {
+  color: #f3f4f6;
+}
+
+.dnu-dark-sidebar-menu .ant-menu-item-selected {
+  font-weight: 600 !important;
+  background-color: rgba(243, 111, 33, 0.18) !important;
+  color: #ff853d !important;
+}
+
+.dnu-dark-sidebar-menu .ant-menu-item-selected::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3.5px;
+  border-radius: 0 3px 3px 0;
+  background-color: #f36f21;
+}
+
+.dnu-dark-sidebar-menu .ant-menu-item-selected .ant-menu-item-icon {
+  color: #f36f21 !important;
+}
+
+.dnu-dark-sidebar-menu .ant-menu-item-group-title {
+  font-size: 10.5px !important;
+  font-weight: 700 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #6b7280 !important;
+  padding: 14px 20px 6px !important;
+}
+
+.dnu-dark-sidebar-menu.ant-menu-inline-collapsed .ant-menu-item-group-title {
+  display: none;
+}
+
+.dnu-dark-sidebar-menu.ant-menu-inline-collapsed .ant-menu-item {
+  padding-inline: calc(50% - 10px - 12px) !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dnu-sidebar-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.dnu-sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dnu-sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(156, 163, 175, 0.22);
+  border-radius: 9999px;
+}
+
+.dnu-sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(156, 163, 175, 0.38);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -166,21 +231,6 @@ body {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-}
-
-/* Transitional hero surface classes kept for Plan 2-4 pages until fully migrated */
-.dnu-hero-surface {
-  background: linear-gradient(125deg, var(--hero-bg-from) 0%, var(--hero-bg-to) 100%);
-}
-
-.dnu-hero-image-fade {
-  background: linear-gradient(
-    90deg,
-    var(--hero-bg-from) 0%,
-    color-mix(in srgb, var(--hero-bg-from) 60%, transparent) 10%,
-    color-mix(in srgb, var(--hero-bg-to) 16%, transparent) 18%,
-    transparent 26%
-  );
 }
 
 /* Keep Leaflet attribution and popups clean and legible in both Light & Dark themes */

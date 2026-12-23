@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import {
   ArrowDownOutlined,
-  ArrowLeftOutlined,
   BarChartOutlined,
   CrownOutlined,
   DownloadOutlined,
@@ -45,6 +44,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { DnuPageHeader } from '@/components/ui/DnuPageHeader';
 import { certificatesApi } from '@/features/certificates/api';
 import { EventFeedbackAnalytics, FeedbackAnalyticsItem } from '@/features/certificates/types';
 import { checkInApi } from '@/features/checkin/api';
@@ -71,7 +71,7 @@ import { toast } from '@/store/toastStore';
 import { formatDateTime } from '@/utils/formatDate';
 import { useDebounce } from '@/utils/useDebounce';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 type ManageTab = 'participants' | 'vip' | 'permissions' | 'feedbacks' | 'suspicious';
 
@@ -663,7 +663,7 @@ export function EventRegistrationsPage() {
                       ? { pageSize: 15, showSizeChanger: false }
                       : false
                   }
-                  scroll={{ x: 860 }}
+                  scroll={{ x: 1040 }}
                   size="middle"
                   locale={{
                     emptyText: (
@@ -916,8 +916,8 @@ export function EventRegistrationsPage() {
                             ? { pageSize: 10, showSizeChanger: false }
                             : false
                         }
-                        scroll={{ x: 700 }}
-                        size="small"
+                        scroll={{ x: 1040 }}
+                        size="middle"
                         locale={{
                           emptyText: (
                             <Empty
@@ -1008,7 +1008,7 @@ export function EventRegistrationsPage() {
                   pagination={
                     suspiciousLogs.length > 10 ? { pageSize: 10, showSizeChanger: false } : false
                   }
-                  scroll={{ x: 760 }}
+                  scroll={{ x: 1040 }}
                   size="middle"
                   locale={{
                     emptyText: (
@@ -1028,32 +1028,15 @@ export function EventRegistrationsPage() {
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="space-y-2">
-        <Link to={backPath}>
-          <Button
-            type="text"
-            size="small"
-            icon={<ArrowLeftOutlined aria-hidden="true" />}
-            style={{ paddingInline: 4 }}
-          >
-            {isScopedRoute ? 'Quay lại Sự kiện được phân quyền' : 'Quay lại danh sách sự kiện'}
-          </Button>
-        </Link>
-
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <Title level={3} style={{ margin: 0, fontWeight: 700 }}>
-              Trung tâm Điều hành Sự kiện{displayTitle ? ` — ${displayTitle}` : ''}
-            </Title>
-            <Text type="secondary" style={{ fontSize: 13.5 }}>
-              Quản lý danh sách sinh viên, Khách VIP &amp; Đại biểu, Ma trận phân quyền cô lập,
-              Khảo sát và Chống điểm danh hộ.
-            </Text>
-          </div>
-
-          {eventId ? (
-            <Space size={8} wrap>
+      {/* Standardized Enterprise Header */}
+      <DnuPageHeader
+        backTo={backPath}
+        backLabel={isScopedRoute ? 'Quay lại Sự kiện được phân quyền' : 'Quay lại danh sách sự kiện'}
+        title={`Trung tâm Điều hành Sự kiện${displayTitle ? ` — ${displayTitle}` : ''}`}
+        subtitle="Quản lý danh sách sinh viên, Khách VIP & Đại biểu, Ma trận phân quyền cô lập, Khảo sát và Chống điểm danh hộ."
+        extra={
+          eventId ? (
+            <>
               {canManageRegAndAppeals ? (
                 <Button
                   icon={<DownloadOutlined aria-hidden="true" />}
@@ -1066,14 +1049,14 @@ export function EventRegistrationsPage() {
               {canProjectLiveQr ? (
                 <Link to={liveQrPath}>
                   <Button type="primary" icon={<QrcodeOutlined aria-hidden="true" />}>
-                    Màn hình Chiếu QR động
+                    Chiếu QR Hội trường
                   </Button>
                 </Link>
               ) : null}
-            </Space>
-          ) : null}
-        </div>
-      </div>
+            </>
+          ) : undefined
+        }
+      />
 
       {/* Compact 5-Statistic Strip */}
       {summary ? (
