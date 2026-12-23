@@ -1,18 +1,32 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Activity,
-  AlertTriangle,
-  BarChart3,
-  CalendarDays,
-  CheckCircle2,
-  Download,
-  ExternalLink,
-  ScanLine,
-  Star,
-  Trophy,
-  Users,
-} from 'lucide-react';
+  BarChartOutlined,
+  CalendarOutlined,
+  DownloadOutlined,
+  ExportOutlined,
+  StarOutlined,
+  ThunderboltOutlined,
+  TrophyOutlined,
+  WarningOutlined,
+} from '@ant-design/icons';
+import {
+  Button,
+  Card,
+  Col,
+  Empty,
+  Progress,
+  Row,
+  Select,
+  Skeleton,
+  Space,
+  Statistic,
+  Table,
+  Tag,
+  Typography,
+  theme,
+} from 'antd';
+import type { TableColumnsType } from 'antd';
 import {
   Bar,
   BarChart,
@@ -26,12 +40,14 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { Skeleton, SkeletonRow } from '@/components/ui/Skeleton';
 import { adminDashboardApi } from '@/features/admin-dashboard/api';
-import { AdminDashboardData, ManagerDashboardData } from '@/features/admin-dashboard/types';
+import {
+  AdminDashboardData,
+  ManagerDashboardData,
+  ManagerEventAnalytics,
+  NoShowWarning,
+  TopFaculty,
+} from '@/features/admin-dashboard/types';
 import { authApi } from '@/features/auth/api';
 import { FacultyItem } from '@/features/auth/types';
 import { drlApi } from '@/features/drl/api';
@@ -42,46 +58,83 @@ import { toast } from '@/store/toastStore';
 import { formatDateTime } from '@/utils/formatDate';
 import { getEventStatusLabel } from '@/utils/labels';
 
-const PIE_COLORS = ['#10b981', '#F36F21', '#f43f5e'];
+const { Title, Text } = Typography;
+
+const PIE_COLORS = ['#16A34A', '#F36F21', '#DC2626'];
 
 const EVENT_STATUS_META: Record<
   string,
-  { label: string; hint: string; tone: 'neutral' | 'warning' | 'success' | 'danger' | 'brand'; barClass: string }
+  { label: string; hint: string; tagColor: string; strokeColor: string }
 > = {
-  Draft: { label: 'Bản nháp', hint: 'Chưa gửi duyệt', tone: 'neutral', barClass: 'bg-[#9C9289]' },
-  Pending: { label: 'Chờ duyệt', hint: 'Đang chờ CTSV', tone: 'warning', barClass: 'bg-amber-500' },
-  Approved: { label: 'Đã duyệt', hint: 'Đang mở / Sắp tới', tone: 'success', barClass: 'bg-emerald-500' },
-  Rejected: { label: 'Bị từ chối', hint: 'Cần chỉnh sửa lại', tone: 'danger', barClass: 'bg-rose-500' },
-  Completed: { label: 'Hoàn thành', hint: 'Đã tổ chức xong', tone: 'brand', barClass: 'bg-[#F36F21]' },
-  Cancelled: { label: 'Đã hủy', hint: 'Đã dừng tổ chức', tone: 'neutral', barClass: 'bg-[#7A7068]' },
+  Draft: {
+    label: 'Bản nháp',
+    hint: 'Chưa gửi duyệt',
+    tagColor: 'default',
+    strokeColor: '#9CA3AF',
+  },
+  Pending: {
+    label: 'Chờ duyệt',
+    hint: 'Đang chờ CTSV',
+    tagColor: 'warning',
+    strokeColor: '#D97706',
+  },
+  Approved: {
+    label: 'Đã duyệt',
+    hint: 'Đang mở / Sắp tới',
+    tagColor: 'success',
+    strokeColor: '#16A34A',
+  },
+  Rejected: {
+    label: 'Bị từ chối',
+    hint: 'Cần chỉnh sửa lại',
+    tagColor: 'error',
+    strokeColor: '#DC2626',
+  },
+  Completed: {
+    label: 'Hoàn thành',
+    hint: 'Đã tổ chức xong',
+    tagColor: 'blue',
+    strokeColor: '#0284C7',
+  },
+  Cancelled: {
+    label: 'Đã hủy',
+    hint: 'Đã dừng tổ chức',
+    tagColor: 'default',
+    strokeColor: '#6B7280',
+  },
 };
 
 export function AdminDashboardPage() {
+  const { token } = theme.useToken();
   const user = useAuthStore((s) => s.user);
-  const theme = useThemeStore((s) => s.theme);
-  const isDark = theme === 'dark';
+  const mode = useThemeStore((s) => s.theme);
+  const isDark = mode === 'dark';
   const isAdmin = user?.role === 'Admin';
 
   const [adminData, setAdminData] = useState<AdminDashboardData | null>(null);
   const [managerData, setManagerData] = useState<ManagerDashboardData | null>(null);
   const [semesters, setSemesters] = useState<SemesterItem[]>([]);
   const [faculties, setFaculties] = useState<FacultyItem[]>([]);
-  const [exportSemesterId, setExportSemesterId] = useState<string>('');
-  const [exportFacultyId, setExportFacultyId] = useState<string>('');
+  const [exportSemesterId, setExportSemesterId] = useState<string | undefined>(undefined);
+  const [exportFacultyId, setExportFacultyId] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
 
-  const gridStroke = isDark ? '#2B2623' : '#EFEAE4';
-  const axisTickColor = isDark ? '#9C9289' : '#7A7068';
-  const tooltipStyle = {
-    backgroundColor: isDark ? '#1B1917' : '#FFFFFF',
-    borderColor: isDark ? '#2B2623' : '#EFEAE4',
-    borderRadius: '12px',
-    color: isDark ? '#FAF6F3' : '#181512',
-    fontSize: '12px',
-  };
+  const gridStroke = isDark ? '#282D37' : '#E5E7EB';
+  const axisTickColor = isDark ? '#9CA3AF' : '#6B7280';
+  const tooltipStyle = useMemo(
+    () => ({
+      backgroundColor: isDark ? '#1E222B' : '#FFFFFF',
+      borderColor: isDark ? '#282D37' : '#E5E7EB',
+      borderRadius: '8px',
+      color: isDark ? '#F3F4F6' : '#111827',
+      fontSize: '12px',
+    }),
+    [isDark]
+  );
 
   useEffect(() => {
+    let active = true;
     setLoading(true);
     if (isAdmin) {
       Promise.all([
@@ -90,6 +143,7 @@ export function AdminDashboardPage() {
         authApi.listFaculties(),
       ])
         .then(([stats, sems, facs]) => {
+          if (!active) return;
           setAdminData(stats);
           setSemesters(sems);
           setFaculties(facs);
@@ -98,26 +152,43 @@ export function AdminDashboardPage() {
             setExportSemesterId(currentSem.id);
           }
         })
-        .catch((err) => toast.error(err instanceof Error ? err.message : 'Không tải được bảng thống kê.'))
-        .finally(() => setLoading(false));
+        .catch((err) => {
+          if (active) {
+            toast.error(err instanceof Error ? err.message : 'Không tải được bảng thống kê.');
+          }
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
     } else {
       adminDashboardApi
         .getManagerStats()
-        .then(setManagerData)
-        .catch((err) =>
-          toast.error(err instanceof Error ? err.message : 'Không tải được bảng thống kê Chủ nhiệm Sự kiện.')
-        )
-        .finally(() => setLoading(false));
+        .then((res) => {
+          if (active) setManagerData(res);
+        })
+        .catch((err) => {
+          if (active) {
+            toast.error(
+              err instanceof Error
+                ? err.message
+                : 'Không tải được bảng thống kê Chủ nhiệm Sự kiện.'
+            );
+          }
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
     }
+
+    return () => {
+      active = false;
+    };
   }, [isAdmin]);
 
   async function handleExportAllExcel() {
     setExporting(true);
     try {
-      await drlApi.downloadAllExcel(
-        exportSemesterId || undefined,
-        exportFacultyId || undefined
-      );
+      await drlApi.downloadAllExcel(exportSemesterId, exportFacultyId);
       toast.success('Đã xuất tệp Excel tổng hợp ĐRL toàn trường (2 trang tính).');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Xuất Excel thất bại.');
@@ -126,25 +197,40 @@ export function AdminDashboardPage() {
     }
   }
 
+  const semesterOptions = useMemo(
+    () =>
+      semesters.map((s) => ({
+        value: s.id,
+        label: `${s.code}${s.isCurrent ? ' (Hiện tại)' : ''}`,
+      })),
+    [semesters]
+  );
+
+  const facultyOptions = useMemo(
+    () =>
+      faculties.map((f) => ({
+        value: f.id,
+        label: `${f.code} — ${f.name}`,
+      })),
+    [faculties]
+  );
+
   if (loading) {
     return (
-      <div className="space-y-6">
-        <div className="space-y-2">
-          <Skeleton className="h-7 w-72" />
-          <Skeleton className="h-4 w-96 max-w-full" />
-        </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i} className="flex items-center gap-3.5 p-4">
-              <Skeleton className="h-11 w-11 rounded-xl" />
-              <div className="space-y-2">
-                <Skeleton className="h-6 w-16" />
-                <Skeleton className="h-3 w-28" />
-              </div>
-            </Card>
+      <div className="space-y-5">
+        <Skeleton active paragraph={{ rows: 1 }} />
+        <Row gutter={[16, 16]}>
+          {[1, 2, 3, 4].map((idx) => (
+            <Col key={idx} xs={24} sm={12} lg={6}>
+              <Card>
+                <Skeleton active paragraph={{ rows: 1 }} />
+              </Card>
+            </Col>
           ))}
-        </div>
-        <SkeletonRow variant="table" columns={4} count={4} />
+        </Row>
+        <Card>
+          <Skeleton active paragraph={{ rows: 6 }} />
+        </Card>
       </div>
     );
   }
@@ -156,150 +242,234 @@ export function AdminDashboardPage() {
       { name: 'Vắng mặt', value: adminData.totalNoShow },
     ];
 
-    return (
-      <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    const topFacultyColumns: TableColumnsType<TopFaculty> = [
+      {
+        title: '#',
+        key: 'rank',
+        width: 48,
+        align: 'center',
+        render: (_v, _row, index) => (
+          <Text strong style={{ color: index === 0 ? token.colorPrimary : token.colorTextSecondary }}>
+            {index + 1}
+          </Text>
+        ),
+      },
+      {
+        title: 'Khoa / Đơn vị',
+        dataIndex: 'facultyName',
+        key: 'facultyName',
+        render: (name: string) => <Text strong>{name}</Text>,
+      },
+      {
+        title: 'Sự kiện',
+        dataIndex: 'eventCount',
+        key: 'eventCount',
+        width: 90,
+        align: 'right',
+        render: (val: number) => <span className="tabular-nums">{val}</span>,
+      },
+      {
+        title: 'Lượt đăng ký',
+        dataIndex: 'totalRegistrations',
+        key: 'totalRegistrations',
+        width: 120,
+        align: 'right',
+        render: (val: number) => (
+          <Tag
+            color="orange"
+            bordered={false}
+            style={{ marginInlineEnd: 0, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}
+          >
+            {val} lượt
+          </Tag>
+        ),
+      },
+    ];
+
+    const noShowColumns: TableColumnsType<NoShowWarning> = [
+      {
+        title: 'Sinh viên',
+        key: 'student',
+        render: (_, w) => (
           <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-[#181512] dark:text-[#FAF6F3]">
-              Bảng thống kê Toàn trường
-            </h1>
-            <p className="mt-0.5 text-sm text-[#6B615A] dark:text-[#A89E96]">
-              Theo dõi hoạt động sự kiện, tỷ lệ tham dự thực tế, 5 Khoa / Đơn vị dẫn đầu và cảnh báo vắng mặt.
-            </p>
+            <Text strong style={{ display: 'block', fontSize: 13 }}>
+              {w.fullName}
+            </Text>
+            <Text type="secondary" style={{ fontSize: 11.5, fontFamily: 'monospace' }}>
+              {w.studentCode || '—'}
+              {w.lockedUntil ? ` · Khóa đến ${formatDateTime(w.lockedUntil)}` : ''}
+            </Text>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select
+        ),
+      },
+      {
+        title: 'Số lần vắng',
+        dataIndex: 'noShowCount',
+        key: 'noShowCount',
+        width: 100,
+        align: 'center',
+        render: (val: number) => <span className="tabular-nums font-medium">{val}</span>,
+      },
+      {
+        title: 'Điểm Uy tín',
+        dataIndex: 'reputationScore',
+        key: 'reputationScore',
+        width: 110,
+        align: 'right',
+        render: (score: number) => (
+          <Tag
+            color={score < 55 ? 'error' : 'warning'}
+            bordered={false}
+            style={{ marginInlineEnd: 0, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}
+          >
+            {score}/100
+          </Tag>
+        ),
+      },
+    ];
+
+    return (
+      <div className="space-y-5">
+        {/* Page Header + DRL Export Toolbar */}
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
+          <div>
+            <Title level={3} style={{ margin: 0, fontWeight: 700 }}>
+              Bảng thống kê Toàn trường
+            </Title>
+            <Text type="secondary" style={{ fontSize: 13.5 }}>
+              Theo dõi hoạt động sự kiện, tỷ lệ tham dự thực tế, 5 Khoa / Đơn vị dẫn đầu và cảnh
+              báo vắng mặt.
+            </Text>
+          </div>
+
+          <Space size={8} wrap>
+            <Select
+              allowClear
+              placeholder="Tất cả học kỳ"
+              style={{ width: 170 }}
               value={exportSemesterId}
-              onChange={(e) => setExportSemesterId(e.target.value)}
-              aria-label="Chọn học kỳ xuất Excel ĐRL"
-              className="rounded-xl border border-[#E2DAD1] bg-white px-3 py-2 text-xs font-medium text-[#3F3832] focus:border-[#F36F21] focus:outline-none dark:border-[#38322D] dark:bg-[#1B1917] dark:text-[#E4DDD7]"
-            >
-              <option value="">Tất cả học kỳ</option>
-              {semesters.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.code}
-                  {s.isCurrent ? ' (Hiện tại)' : ''}
-                </option>
-              ))}
-            </select>
-
-            <select
+              onChange={(val) => setExportSemesterId(val)}
+              options={semesterOptions}
+            />
+            <Select
+              showSearch
+              allowClear
+              optionFilterProp="label"
+              placeholder="Tất cả Khoa / Viện"
+              style={{ width: 210 }}
               value={exportFacultyId}
-              onChange={(e) => setExportFacultyId(e.target.value)}
-              aria-label="Chọn khoa xuất Excel ĐRL"
-              className="rounded-xl border border-[#E2DAD1] bg-white px-3 py-2 text-xs font-medium text-[#3F3832] focus:border-[#F36F21] focus:outline-none dark:border-[#38322D] dark:bg-[#1B1917] dark:text-[#E4DDD7]"
+              onChange={(val) => setExportFacultyId(val)}
+              options={facultyOptions}
+            />
+            <Button
+              type="primary"
+              icon={<DownloadOutlined aria-hidden="true" />}
+              loading={exporting}
+              onClick={() => void handleExportAllExcel()}
             >
-              <option value="">Tất cả Khoa/Viện</option>
-              {faculties.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.code} — {f.name}
-                </option>
-              ))}
-            </select>
-
-            <Button variant="outline" size="sm" onClick={handleExportAllExcel} disabled={exporting}>
-              <Download className="h-4 w-4" aria-hidden="true" />
-              {exporting ? 'Đang xuất...' : 'Xuất Excel ĐRL'}
+              Xuất Excel ĐRL
             </Button>
-            <a href="/hangfire" target="_blank" rel="noreferrer">
-              <Button variant="secondary" size="sm">
-                <Activity className="h-4 w-4" aria-hidden="true" />
-                Tác vụ chạy nền
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            <a href="/hangfire" target="_blank" rel="noopener noreferrer">
+              <Button icon={<ThunderboltOutlined aria-hidden="true" />}>
+                <Space size={4}>
+                  <span>Hangfire</span>
+                  <ExportOutlined aria-hidden="true" style={{ fontSize: 11 }} />
+                </Space>
               </Button>
             </a>
-          </div>
+          </Space>
         </div>
 
-        {/* 4 Unified Pastel-Icon KPI Cards */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card className="flex items-center gap-3.5 p-4">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#FDEEE3] text-[#F36F21] dark:bg-[#F36F21]/18 dark:text-[#FF944D]">
-              <CalendarDays className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-2xl font-extrabold leading-none tabular-nums text-[#181512] dark:text-[#FAF6F3]">
-                {adminData.totalEvents}
-              </p>
-              <p className="mt-1 truncate text-xs font-medium text-[#7A7068] dark:text-[#9C9289]">
-                Tổng số sự kiện
-              </p>
-              <p className="mt-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                {adminData.pendingApprovalCount} đang chờ duyệt
-              </p>
-            </div>
-          </Card>
+        {/* 4 Flat Enterprise Statistic Cards */}
+        <Row gutter={[16, 16]}>
+          <Col xs={24} sm={12} lg={6}>
+            <Card>
+              <Statistic
+                title="Tổng số sự kiện"
+                value={adminData.totalEvents}
+                valueStyle={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+              />
+              <Text type="warning" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
+                {adminData.pendingApprovalCount} sự kiện đang chờ duyệt
+              </Text>
+            </Card>
+          </Col>
 
-          <Card className="flex items-center gap-3.5 p-4">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600 dark:bg-sky-500/18 dark:text-sky-400">
-              <Users className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-2xl font-extrabold leading-none tabular-nums text-[#181512] dark:text-[#FAF6F3]">
-                {adminData.totalRegistrations}
-              </p>
-              <p className="mt-1 truncate text-xs font-medium text-[#7A7068] dark:text-[#9C9289]">
-                Tổng lượt đăng ký
-              </p>
-              <p className="mt-0.5 text-[11px] text-[#8A8078] dark:text-[#8E847C]">
+          <Col xs={24} sm={12} lg={6}>
+            <Card>
+              <Statistic
+                title="Tổng lượt đăng ký"
+                value={adminData.totalRegistrations}
+                valueStyle={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+              />
+              <Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
                 Không tính lượt đã hủy
-              </p>
-            </div>
-          </Card>
+              </Text>
+            </Card>
+          </Col>
 
-          <Card className="flex items-center gap-3.5 p-4">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
-              <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-2xl font-extrabold leading-none tabular-nums text-emerald-600 dark:text-emerald-400">
-                {adminData.actualAttendanceRate}%
-              </p>
-              <p className="mt-1 truncate text-xs font-medium text-[#7A7068] dark:text-[#9C9289]">
-                Tỷ lệ tham dự thực tế
-              </p>
-              <p className="mt-0.5 text-[11px] tabular-nums text-[#8A8078] dark:text-[#8E847C]">
+          <Col xs={24} sm={12} lg={6}>
+            <Card>
+              <Statistic
+                title="Tỷ lệ tham dự thực tế"
+                value={adminData.actualAttendanceRate}
+                suffix="%"
+                valueStyle={{
+                  fontWeight: 700,
+                  color: token.colorSuccess,
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              />
+              <Text
+                type="secondary"
+                className="tabular-nums"
+                style={{ display: 'block', marginTop: 6, fontSize: 12 }}
+              >
                 {adminData.totalAttended} /{' '}
                 {adminData.totalConfirmed + adminData.totalAttended + adminData.totalNoShow} suất
-              </p>
-            </div>
-          </Card>
+              </Text>
+            </Card>
+          </Col>
 
-          <Card className="flex items-center gap-3.5 p-4">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600 dark:bg-rose-500/18 dark:text-rose-400">
-              <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-2xl font-extrabold leading-none tabular-nums text-rose-600 dark:text-rose-400">
-                {adminData.noShowWarnings.length}
-              </p>
-              <p className="mt-1 truncate text-xs font-medium text-[#7A7068] dark:text-[#9C9289]">
-                Cảnh báo vắng mặt
-              </p>
-              <p className="mt-0.5 text-[11px] tabular-nums text-[#8A8078] dark:text-[#8E847C]">
-                Tổng lượt vắng: {adminData.totalNoShow}
-              </p>
-            </div>
-          </Card>
-        </div>
+          <Col xs={24} sm={12} lg={6}>
+            <Card>
+              <Statistic
+                title="Cảnh báo vắng mặt"
+                value={adminData.noShowWarnings.length}
+                valueStyle={{
+                  fontWeight: 700,
+                  color: adminData.noShowWarnings.length > 0 ? token.colorError : token.colorText,
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              />
+              <Text
+                type="secondary"
+                className="tabular-nums"
+                style={{ display: 'block', marginTop: 6, fontSize: 12 }}
+              >
+                Tổng lượt vắng không phép: {adminData.totalNoShow}
+              </Text>
+            </Card>
+          </Col>
+        </Row>
 
-        {/* Events by Status breakdown */}
-        <Card className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-bold text-[#181512] dark:text-[#FAF6F3]">
-              Phân bổ sự kiện theo trạng thái
-            </h2>
-            <span className="text-xs text-[#7A7068] dark:text-[#9C9289]">
+        {/* Events by Status Breakdown */}
+        <Card
+          size="small"
+          title="Phân bổ sự kiện theo trạng thái"
+          extra={
+            <Text type="secondary" style={{ fontSize: 12 }}>
               Tổng cộng: {adminData.totalEvents} sự kiện
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            </Text>
+          }
+        >
+          <Row gutter={[12, 12]}>
             {adminData.eventsByStatus.map((item) => {
               const meta = EVENT_STATUS_META[item.status] ?? {
                 label: getEventStatusLabel(item.status),
                 hint: 'Trạng thái sự kiện',
-                tone: 'neutral' as const,
-                barClass: 'bg-[#9C9289]',
+                tagColor: 'default',
+                strokeColor: '#9CA3AF',
               };
               const pct =
                 adminData.totalEvents > 0
@@ -307,145 +477,162 @@ export function AdminDashboardPage() {
                   : 0;
 
               return (
-                <div
-                  key={item.status}
-                  className="space-y-2 rounded-xl border border-[#EFEAE4] bg-[#FAF7F4] p-3 dark:border-[#2B2623] dark:bg-[#211E1B]"
-                >
-                  <Badge tone={meta.tone}>{meta.label}</Badge>
-                  <div className="flex items-baseline justify-between">
-                    <p className="text-2xl font-extrabold tabular-nums text-[#181512] dark:text-[#FAF6F3]">
-                      {item.count}
-                    </p>
-                    <span className="text-xs font-medium tabular-nums text-[#7A7068] dark:text-[#9C9289]">
-                      {pct}%
-                    </span>
+                <Col key={item.status} xs={12} sm={8} lg={4}>
+                  <div
+                    className="space-y-1.5 rounded-lg p-3"
+                    style={{
+                      background: token.colorBgLayout,
+                      border: `1px solid ${token.colorBorderSecondary}`,
+                    }}
+                  >
+                    <Tag color={meta.tagColor} bordered={false} style={{ marginInlineEnd: 0 }}>
+                      {meta.label}
+                    </Tag>
+                    <div className="flex items-baseline justify-between pt-0.5 tabular-nums">
+                      <Text strong style={{ fontSize: 20 }}>
+                        {item.count}
+                      </Text>
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        {pct}%
+                      </Text>
+                    </div>
+                    <Progress
+                      percent={pct}
+                      size="small"
+                      showInfo={false}
+                      strokeColor={meta.strokeColor}
+                    />
+                    <Text type="secondary" ellipsis style={{ display: 'block', fontSize: 11 }}>
+                      {meta.hint}
+                    </Text>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#EFEAE4] dark:bg-[#2B2623]">
-                    <div className={`h-full rounded-full ${meta.barClass}`} style={{ width: `${pct}%` }} />
-                  </div>
-                  <p className="truncate text-[11px] text-[#7A7068] dark:text-[#9C9289]" title={meta.hint}>
-                    {meta.hint}
-                  </p>
-                </div>
+                </Col>
               );
             })}
-          </div>
+          </Row>
         </Card>
 
-        {/* Charts */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <Card className="lg:col-span-2">
-            <h2 className="mb-4 flex items-center gap-2 font-bold text-[#181512] dark:text-[#FAF6F3]">
-              <BarChart3 className="h-5 w-5 text-[#F36F21] dark:text-[#FF944D]" aria-hidden="true" />
-              Sự kiện & Lượt đăng ký theo tháng (6 tháng gần nhất)
-            </h2>
-            <div className="h-72 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={adminData.monthlyStats}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                  <XAxis dataKey="month" fontSize={12} stroke={axisTickColor} />
-                  <YAxis fontSize={12} allowDecimals={false} stroke={axisTickColor} />
-                  <Tooltip contentStyle={tooltipStyle} />
-                  <Legend />
-                  <Bar dataKey="eventCount" name="Sự kiện" fill="#F36F21" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="registrationCount" name="Đăng ký" fill="#f59e0b" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="attendedCount" name="Đã tham dự" fill="#10b981" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </Card>
-
-          <Card>
-            <h2 className="mb-4 font-bold text-[#181512] dark:text-[#FAF6F3]">
-              Cơ cấu Tham dự Thực tế
-            </h2>
-            <div className="h-72 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={attendancePie}
-                    dataKey="value"
-                    nameKey="name"
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={52}
-                    outerRadius={82}
-                    paddingAngle={4}
-                  >
-                    {attendancePie.map((_, idx) => (
-                      <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip contentStyle={tooltipStyle} />
-                  <Legend />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-          </Card>
-        </div>
-
-        {/* Top 5 Faculties & No-Show Warnings */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <Card className="space-y-3">
-            <h2 className="flex items-center gap-2 font-bold text-[#181512] dark:text-[#FAF6F3]">
-              <Trophy className="h-5 w-5 text-amber-500" aria-hidden="true" />
-              5 Khoa / Đơn vị hoạt động tích cực nhất
-            </h2>
-            <div className="space-y-2">
-              {adminData.topFaculties.map((fac, idx) => (
-                <div
-                  key={fac.facultyId}
-                  className="flex items-center justify-between rounded-xl bg-[#FAF7F4] px-3.5 py-2.5 text-sm dark:bg-[#211E1B]"
-                >
-                  <div>
-                    <p className="font-semibold text-[#181512] dark:text-[#FAF6F3]">
-                      #{idx + 1} {fac.facultyName}
-                    </p>
-                    <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">{fac.eventCount} sự kiện</p>
-                  </div>
-                  <Badge tone="brand">{fac.totalRegistrations} lượt ĐK</Badge>
-                </div>
-              ))}
-            </div>
-          </Card>
-
-          <Card className="space-y-3">
-            <h2 className="flex items-center gap-2 font-bold text-[#181512] dark:text-[#FAF6F3]">
-              <AlertTriangle className="h-5 w-5 text-rose-500" aria-hidden="true" />
-              Danh sách cảnh báo Vắng mặt & Uy tín thấp
-            </h2>
-            {adminData.noShowWarnings.length === 0 ? (
-              <p className="py-6 text-center text-sm text-[#7A7068] dark:text-[#9C9289]">
-                Chưa có sinh viên nào bị trừ điểm uy tín hoặc khóa đăng ký.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {adminData.noShowWarnings.map((w) => (
-                  <div
-                    key={w.studentId}
-                    className="flex items-center justify-between rounded-xl border border-rose-200/80 bg-rose-50/50 px-3.5 py-2.5 text-sm dark:border-rose-900/50 dark:bg-rose-950/35"
-                  >
-                    <div>
-                      <p className="font-semibold text-[#181512] dark:text-[#FAF6F3]">
-                        {w.fullName}{' '}
-                        <span className="font-mono text-xs text-[#7A7068] dark:text-[#9C9289]">
-                          ({w.studentCode})
-                        </span>
-                      </p>
-                      <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">
-                        Vắng không phép: {w.noShowCount} lần
-                        {w.lockedUntil ? ` · Khóa đến ${formatDateTime(w.lockedUntil)}` : ''}
-                      </p>
-                    </div>
-                    <Badge tone={w.reputationScore < 55 ? 'danger' : 'warning'}>
-                      {w.reputationScore}/100 điểm
-                    </Badge>
-                  </div>
-                ))}
+        {/* Charts Row */}
+        <Row gutter={[16, 16]}>
+          <Col xs={24} lg={16}>
+            <Card
+              title={
+                <Space size={8}>
+                  <BarChartOutlined aria-hidden="true" style={{ color: token.colorPrimary }} />
+                  <span>Sự kiện &amp; Lượt đăng ký theo tháng (6 tháng gần nhất)</span>
+                </Space>
+              }
+            >
+              <div className="h-72 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={adminData.monthlyStats}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+                    <XAxis dataKey="month" fontSize={12} stroke={axisTickColor} />
+                    <YAxis fontSize={12} allowDecimals={false} stroke={axisTickColor} />
+                    <Tooltip contentStyle={tooltipStyle} />
+                    <Legend />
+                    <Bar dataKey="eventCount" name="Sự kiện" fill="#F36F21" radius={[4, 4, 0, 0]} />
+                    <Bar
+                      dataKey="registrationCount"
+                      name="Đăng ký"
+                      fill="#0284C7"
+                      radius={[4, 4, 0, 0]}
+                    />
+                    <Bar
+                      dataKey="attendedCount"
+                      name="Đã tham dự"
+                      fill="#16A34A"
+                      radius={[4, 4, 0, 0]}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
               </div>
-            )}
-          </Card>
-        </div>
+            </Card>
+          </Col>
+
+          <Col xs={24} lg={8}>
+            <Card title="Cơ cấu Tham dự Thực tế">
+              <div className="h-72 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={attendancePie}
+                      dataKey="value"
+                      nameKey="name"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={52}
+                      outerRadius={82}
+                      paddingAngle={3}
+                    >
+                      {attendancePie.map((_, idx) => (
+                        <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
+                      ))}
+                    </Pie>
+                    <Tooltip contentStyle={tooltipStyle} />
+                    <Legend />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
+          </Col>
+        </Row>
+
+        {/* Top 5 Faculties & No-Show Warnings Tables */}
+        <Row gutter={[16, 16]}>
+          <Col xs={24} lg={12}>
+            <Card
+              title={
+                <Space size={8}>
+                  <TrophyOutlined aria-hidden="true" style={{ color: '#D97706' }} />
+                  <span>5 Khoa / Đơn vị hoạt động tích cực nhất</span>
+                </Space>
+              }
+              styles={{ body: { padding: 0 } }}
+            >
+              <Table<TopFaculty>
+                rowKey="facultyId"
+                size="small"
+                columns={topFacultyColumns}
+                dataSource={adminData.topFaculties}
+                pagination={false}
+                locale={{
+                  emptyText: (
+                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có dữ liệu" />
+                  ),
+                }}
+              />
+            </Card>
+          </Col>
+
+          <Col xs={24} lg={12}>
+            <Card
+              title={
+                <Space size={8}>
+                  <WarningOutlined aria-hidden="true" style={{ color: token.colorError }} />
+                  <span>Cảnh báo Vắng mặt &amp; Uy tín thấp</span>
+                </Space>
+              }
+              styles={{ body: { padding: 0 } }}
+            >
+              <Table<NoShowWarning>
+                rowKey="studentId"
+                size="small"
+                columns={noShowColumns}
+                dataSource={adminData.noShowWarnings}
+                pagination={false}
+                locale={{
+                  emptyText: (
+                    <Empty
+                      image={Empty.PRESENTED_IMAGE_SIMPLE}
+                      description="Chưa có sinh viên nào bị trừ điểm uy tín hoặc khóa đăng ký."
+                    />
+                  ),
+                }}
+              />
+            </Card>
+          </Col>
+        </Row>
       </div>
     );
   }
@@ -457,92 +644,159 @@ export function AdminDashboardPage() {
       count: b.count,
     }));
 
+    const managerEventColumns: TableColumnsType<ManagerEventAnalytics> = [
+      {
+        title: 'Sự kiện',
+        key: 'event',
+        render: (_, ev) => (
+          <div>
+            <Link
+              to={`/manager/events/${ev.eventId}/registrations`}
+              className="font-semibold no-underline hover:underline"
+              style={{ color: token.colorText }}
+            >
+              {ev.eventTitle}
+            </Link>
+            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+              {formatDateTime(ev.startTime)}
+            </Text>
+          </div>
+        ),
+      },
+      {
+        title: 'Trạng thái',
+        dataIndex: 'status',
+        key: 'status',
+        width: 120,
+        render: (status: string) => (
+          <Tag
+            color={EVENT_STATUS_META[status]?.tagColor ?? 'default'}
+            bordered={false}
+            style={{ marginInlineEnd: 0 }}
+          >
+            {getEventStatusLabel(status)}
+          </Tag>
+        ),
+      },
+      {
+        title: 'Soát vé',
+        dataIndex: 'assignedScannerCount',
+        key: 'assignedScannerCount',
+        width: 110,
+        render: (val: number) => <span className="tabular-nums">{val} nhân sự</span>,
+      },
+      {
+        title: 'Tỷ lệ điểm danh',
+        key: 'checkInRate',
+        width: 160,
+        render: (_, ev) => (
+          <Text strong style={{ color: token.colorSuccess }} className="tabular-nums">
+            {ev.checkInRate}% ({ev.attendedCount}/{ev.confirmedCount})
+          </Text>
+        ),
+      },
+      {
+        title: 'Đánh giá TB',
+        key: 'rating',
+        width: 140,
+        align: 'right',
+        render: (_, ev) => (
+          <Space size={4} className="tabular-nums">
+            <StarOutlined aria-hidden="true" style={{ color: '#D97706' }} />
+            <Text strong>{ev.averageRating}</Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              ({ev.feedbackCount})
+            </Text>
+          </Space>
+        ),
+      },
+    ];
+
     return (
-      <div className="space-y-6">
+      <div className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-[#181512] dark:text-[#FAF6F3]">
-              Bảng thống kê Chủ nhiệm Sự kiện — {managerData.managerName}
-            </h1>
-            <p className="mt-0.5 text-sm text-[#6B615A] dark:text-[#A89E96]">
-              {managerData.facultyName} · Thống kê tỷ lệ điểm danh thực tế, nhân sự soát vé và đánh giá (1–5 sao).
-            </p>
+            <Title level={3} style={{ margin: 0, fontWeight: 700 }}>
+              Tổng quan Chủ nhiệm Sự kiện — {managerData.managerName}
+            </Title>
+            <Text type="secondary" style={{ fontSize: 13.5 }}>
+              {managerData.facultyName} · Thống kê tỷ lệ điểm danh thực tế, nhân sự soát vé và
+              đánh giá sự kiện.
+            </Text>
           </div>
           <Link to="/manager/events">
-            <Button size="sm">
-              <CalendarDays className="h-4 w-4" />
+            <Button type="primary" icon={<CalendarOutlined aria-hidden="true" />}>
               Quản lý sự kiện phụ trách
             </Button>
           </Link>
         </div>
 
-        {/* 4 Unified Pastel-Icon KPI Cards */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card className="flex items-center gap-3.5 p-4">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#FDEEE3] text-[#F36F21] dark:bg-[#F36F21]/18 dark:text-[#FF944D]">
-              <CalendarDays className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-2xl font-extrabold leading-none tabular-nums text-[#181512] dark:text-[#FAF6F3]">
-                {managerData.totalEvents}
-              </p>
-              <p className="mt-1 truncate text-xs font-medium text-[#7A7068] dark:text-[#9C9289]">
-                Sự kiện phụ trách
-              </p>
-              <p className="mt-0.5 text-[11px] text-[#8A8078] dark:text-[#8E847C]">
+        <Row gutter={[16, 16]}>
+          <Col xs={24} sm={12} lg={6}>
+            <Card>
+              <Statistic
+                title="Sự kiện phụ trách"
+                value={managerData.totalEvents}
+                valueStyle={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+              />
+              <Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
                 {managerData.approvedEvents} đã duyệt · {managerData.pendingEvents} chờ duyệt
-              </p>
-            </div>
-          </Card>
+              </Text>
+            </Card>
+          </Col>
 
-          <Card className="flex items-center gap-3.5 p-4">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-purple-600 dark:bg-purple-500/18 dark:text-purple-400">
-              <ScanLine className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-2xl font-extrabold leading-none tabular-nums text-[#181512] dark:text-[#FAF6F3]">
-                {managerData.totalAssignedScanners}
-              </p>
-              <p className="mt-1 truncate text-xs font-medium text-[#7A7068] dark:text-[#9C9289]">
-                Lượt phân công Soát vé
-              </p>
-            </div>
-          </Card>
+          <Col xs={24} sm={12} lg={6}>
+            <Card>
+              <Statistic
+                title="Lượt phân công Soát vé"
+                value={managerData.totalAssignedScanners}
+                valueStyle={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+              />
+              <Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
+                Nhân sự hỗ trợ cổng vào
+              </Text>
+            </Card>
+          </Col>
 
-          <Card className="flex items-center gap-3.5 p-4">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
-              <Users className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-2xl font-extrabold leading-none tabular-nums text-emerald-600 dark:text-emerald-400">
-                {managerData.overallAttendanceRate}%
-              </p>
-              <p className="mt-1 truncate text-xs font-medium text-[#7A7068] dark:text-[#9C9289]">
-                Tỷ lệ điểm danh TB
-              </p>
-            </div>
-          </Card>
+          <Col xs={24} sm={12} lg={6}>
+            <Card>
+              <Statistic
+                title="Tỷ lệ điểm danh TB"
+                value={managerData.overallAttendanceRate}
+                suffix="%"
+                valueStyle={{
+                  fontWeight: 700,
+                  color: token.colorSuccess,
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              />
+              <Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
+                Trên các sự kiện đã triển khai
+              </Text>
+            </Card>
+          </Col>
 
-          <Card className="flex items-center gap-3.5 p-4">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-500 dark:bg-amber-500/18 dark:text-amber-400">
-              <Star className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <p className="flex items-center gap-1 text-2xl font-extrabold leading-none tabular-nums text-amber-500 dark:text-amber-400">
-                {managerData.overallAverageRating}
-                <Star className="h-5 w-5 fill-amber-400 text-amber-400" aria-hidden="true" />
-              </p>
-              <p className="mt-1 truncate text-xs font-medium text-[#7A7068] dark:text-[#9C9289]">
-                Đánh giá trung bình
-              </p>
-            </div>
-          </Card>
-        </div>
+          <Col xs={24} sm={12} lg={6}>
+            <Card>
+              <Statistic
+                title="Đánh giá trung bình"
+                value={managerData.overallAverageRating}
+                suffix="/ 5"
+                prefix={<StarOutlined aria-hidden="true" style={{ color: '#D97706' }} />}
+                valueStyle={{
+                  fontWeight: 700,
+                  color: '#D97706',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              />
+              <Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
+                Phản hồi hài lòng của sinh viên
+              </Text>
+            </Card>
+          </Col>
+        </Row>
 
-        <Card>
-          <h2 className="mb-4 font-bold text-[#181512] dark:text-[#FAF6F3]">
-            Phân bố đánh giá hài lòng (1–5 sao)
-          </h2>
+        <Card title="Phân bố đánh giá hài lòng (1–5 sao)">
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={ratingChartData}>
@@ -550,55 +804,29 @@ export function AdminDashboardPage() {
                 <XAxis dataKey="label" fontSize={12} stroke={axisTickColor} />
                 <YAxis allowDecimals={false} fontSize={12} stroke={axisTickColor} />
                 <Tooltip contentStyle={tooltipStyle} />
-                <Bar dataKey="count" name="Lượt đánh giá" fill="#F36F21" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="count" name="Lượt đánh giá" fill="#F36F21" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </Card>
 
-        <Card className="overflow-x-auto p-0">
-          <table className="min-w-full divide-y divide-[#EFEAE4] text-left text-sm dark:divide-[#2B2623]">
-            <thead className="bg-[#F7F4F0] text-xs uppercase text-[#7A7068] dark:bg-[#211E1B] dark:text-[#9C9289]">
-              <tr>
-                <th className="px-4 py-3">Sự kiện</th>
-                <th className="px-4 py-3">Trạng thái</th>
-                <th className="px-4 py-3">Soát vé</th>
-                <th className="px-4 py-3">Tỷ lệ điểm danh</th>
-                <th className="px-4 py-3">Đánh giá TB</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#EFEAE4] dark:divide-[#2B2623]">
-              {managerData.events.map((ev) => (
-                <tr key={ev.eventId} className="hover:bg-[#FAF7F4] dark:hover:bg-[#221F1C]">
-                  <td className="px-4 py-3">
-                    <Link
-                      to={`/manager/events/${ev.eventId}/registrations`}
-                      className="font-semibold text-[#181512] hover:text-[#E05A10] dark:text-[#FAF6F3] dark:hover:text-[#FF944D]"
-                    >
-                      {ev.eventTitle}
-                    </Link>
-                    <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">
-                      {formatDateTime(ev.startTime)}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3">
-                    <Badge tone={EVENT_STATUS_META[ev.status]?.tone ?? 'brand'}>
-                      {getEventStatusLabel(ev.status)}
-                    </Badge>
-                  </td>
-                  <td className="px-4 py-3 text-xs font-medium text-[#5C534D] dark:text-[#C7BEB6]">
-                    {ev.assignedScannerCount} nhân sự
-                  </td>
-                  <td className="px-4 py-3 text-xs font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
-                    {ev.checkInRate}% ({ev.attendedCount}/{ev.confirmedCount})
-                  </td>
-                  <td className="px-4 py-3 text-xs font-semibold tabular-nums text-amber-600 dark:text-amber-400">
-                    {ev.averageRating} ★ ({ev.feedbackCount} lượt)
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <Card title="Sự kiện phụ trách gần đây" styles={{ body: { padding: 0 } }}>
+          <Table<ManagerEventAnalytics>
+            rowKey="eventId"
+            size="small"
+            columns={managerEventColumns}
+            dataSource={managerData.events}
+            pagination={managerData.events.length > 10 ? { pageSize: 10 } : false}
+            scroll={{ x: 720 }}
+            locale={{
+              emptyText: (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="Chưa có sự kiện nào được phân công."
+                />
+              ),
+            }}
+          />
         </Card>
       </div>
     );

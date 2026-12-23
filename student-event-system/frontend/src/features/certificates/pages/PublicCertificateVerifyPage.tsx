@@ -1,92 +1,243 @@
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
-import { Award, CheckCircle2, ShieldAlert } from 'lucide-react';
-import { Badge } from '@/components/ui/Badge';
-import { Card } from '@/components/ui/Card';
-import { Spinner } from '@/components/ui/Spinner';
+import { useNavigate, useParams } from 'react-router-dom';
+import {
+  CheckCircleOutlined,
+  SafetyCertificateOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
+import {
+  Card,
+  Descriptions,
+  Divider,
+  Input,
+  Result,
+  Space,
+  Spin,
+  Tag,
+  Typography,
+  Watermark,
+  theme,
+} from 'antd';
+import type { DescriptionsProps } from 'antd';
 import { certificatesApi } from '@/features/certificates/api';
 import { PublicCertificateVerification } from '@/features/certificates/types';
 import { formatDateTime } from '@/utils/formatDate';
 
+const { Title, Text } = Typography;
+
 export function PublicCertificateVerifyPage() {
   const { code } = useParams<{ code: string }>();
+  const navigate = useNavigate();
+  const { token } = theme.useToken();
+
+  const [searchCode, setSearchCode] = useState(code ?? '');
   const [data, setData] = useState<PublicCertificateVerification | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!code) return;
+    setSearchCode(code ?? '');
+  }, [code]);
+
+  useEffect(() => {
+    if (!code) {
+      setData(null);
+      setError('Vui lòng nhập mã xác thực chứng nhận cần tra cứu.');
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
     setLoading(true);
     certificatesApi
       .verifyPublic(code)
       .then((res) => {
+        if (cancelled) return;
         setData(res);
         setError(null);
       })
       .catch((err) => {
+        if (cancelled) return;
         setData(null);
         setError(err instanceof Error ? err.message : 'Mã chứng nhận không tồn tại.');
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [code]);
 
-  if (loading) return <Spinner label="Đang xác thực mã chứng nhận..." />;
+  function handleSearch(value: string) {
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    navigate(`/verify/${encodeURIComponent(trimmed)}`);
+  }
+
+  const verificationItems: DescriptionsProps['items'] = data
+    ? [
+        {
+          key: 'verificationCode',
+          label: 'Mã xác thực',
+          span: 2,
+          children: (
+            <Text code copyable strong style={{ fontSize: 13.5 }}>
+              {data.verificationCode}
+            </Text>
+          ),
+        },
+        {
+          key: 'studentName',
+          label: 'Họ và tên sinh viên',
+          children: <Text strong>{data.studentName}</Text>,
+        },
+        {
+          key: 'studentCode',
+          label: 'Mã số sinh viên (MSSV)',
+          children: data.studentCode ? (
+            <Text code>{data.studentCode}</Text>
+          ) : (
+            <Text type="secondary">—</Text>
+          ),
+        },
+        {
+          key: 'eventTitle',
+          label: 'Tên sự kiện tham gia',
+          span: 2,
+          children: <Text strong>{data.eventTitle}</Text>,
+        },
+        {
+          key: 'facultyName',
+          label: 'Khoa / Đơn vị tổ chức',
+          children: data.facultyName,
+        },
+        {
+          key: 'eventStartTime',
+          label: 'Thời gian tổ chức',
+          children: (
+            <span className="tabular-nums">{formatDateTime(data.eventStartTime)}</span>
+          ),
+        },
+        {
+          key: 'drlStatus',
+          label: 'Ghi nhận Điểm rèn luyện',
+          children: (
+            <Tag
+              color="success"
+              bordered={false}
+              icon={<CheckCircleOutlined aria-hidden="true" />}
+              style={{ marginInlineEnd: 0 }}
+            >
+              Đã xác nhận hoàn thành &amp; tích lũy ĐRL
+            </Tag>
+          ),
+        },
+        {
+          key: 'issuedAt',
+          label: 'Thời gian cấp chứng nhận',
+          children: <span className="tabular-nums">{formatDateTime(data.issuedAt)}</span>,
+        },
+      ]
+    : [];
 
   return (
-    <div className="mx-auto max-w-xl py-8">
-      {data && data.isValid ? (
-        <Card className="space-y-5 border-emerald-200">
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700">
-              <CheckCircle2 className="h-7 w-7" />
-            </div>
+    <div className="mx-auto max-w-3xl space-y-5 py-4">
+      {/* Official Lookup Bar */}
+      <Card>
+        <div className="space-y-4">
+          <div className="flex items-start gap-3">
+            <SafetyCertificateOutlined
+              aria-hidden="true"
+              style={{ fontSize: 22, color: token.colorPrimary, marginTop: 2 }}
+            />
             <div>
-              <Badge tone="success">CHỨNG NHẬN HỢP LỆ</Badge>
-              <h1 className="mt-1 text-xl font-bold text-[#181512] dark:text-[#FAF6F3]">Xác thực thành công</h1>
+              <Title level={4} style={{ margin: 0, fontWeight: 700 }}>
+                Cổng Xác thực Chứng nhận Hoạt động Sinh viên Điện tử
+              </Title>
+              <Text type="secondary" style={{ fontSize: 13 }}>
+                Phòng Công tác Sinh viên — Trường Đại học Đại Nam. Nhà tuyển dụng và đơn vị tiếp
+                nhận có thể đối chiếu mã chứng nhận trực tiếp từ cơ sở dữ liệu chính thức.
+              </Text>
             </div>
           </div>
 
-          <div className="space-y-3 rounded-xl bg-[#F7F4F0] p-4 text-sm dark:bg-[#211E1B]">
-            <div>
-              <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Mã xác thực</p>
-              <p className="font-mono font-bold text-brand-700">{data.verificationCode}</p>
-            </div>
-            <div>
-              <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Sinh viên được cấp</p>
-              <p className="font-semibold text-[#181512] dark:text-[#FAF6F3]">
-                {data.studentName} {data.studentCode ? `(${data.studentCode})` : ''}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Sự kiện tham gia</p>
-              <p className="font-semibold text-[#181512] dark:text-[#FAF6F3]">{data.eventTitle}</p>
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Khoa / Đơn vị chủ trì</p>
-                <p className="font-medium text-[#2E2924] dark:text-[#E4DDD7]">{data.facultyName}</p>
-              </div>
-              <div>
-                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Ngày tổ chức</p>
-                <p className="font-medium text-[#2E2924] dark:text-[#E4DDD7]">{formatDateTime(data.eventStartTime)}</p>
-              </div>
-            </div>
-            <div>
-              <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Thời điểm cấp chứng nhận</p>
-              <p className="font-medium text-[#2E2924] dark:text-[#E4DDD7]">{formatDateTime(data.issuedAt)}</p>
-            </div>
-          </div>
+          <Input.Search
+            size="large"
+            value={searchCode}
+            onChange={(e) => setSearchCode(e.target.value)}
+            onSearch={handleSearch}
+            placeholder="Nhập mã xác thực (VD: DNU-CERT-2026-XXXXXXXX)"
+            enterButton={
+              <Space size={6}>
+                <SearchOutlined aria-hidden="true" />
+                <span>Tra cứu mã chứng nhận</span>
+              </Space>
+            }
+            allowClear
+          />
+        </div>
+      </Card>
 
-          <p className="flex items-center gap-1.5 text-xs text-[#7A7068] dark:text-[#9C9289]">
-            <Award className="h-4 w-4 text-emerald-600" />
-            Dữ liệu xác thực trực tiếp từ cơ sở dữ liệu Hệ thống Sự kiện Sinh viên (UniEvent).
-          </p>
+      {/* Verification Result */}
+      {loading ? (
+        <Card>
+          <div className="flex min-h-[220px] items-center justify-center">
+            <Spin size="large" tip="Đang xác thực mã chứng nhận..." />
+          </div>
+        </Card>
+      ) : data && data.isValid ? (
+        <Card styles={{ body: { padding: 0 } }}>
+          <Watermark
+            content="DNU VERIFIED"
+            font={{ color: 'rgba(22, 163, 74, 0.08)', fontSize: 15 }}
+            gap={[88, 88]}
+          >
+            <div className="p-6 sm:p-8">
+              <Result
+                status="success"
+                title="CHỨNG NHẬN HỢP LỆ"
+                subTitle="Thông tin văn bằng chứng nhận trùng khớp với cơ sở dữ liệu chính thức của Hệ thống DNU UniEvent — Trường Đại học Đại Nam."
+                style={{ padding: '8px 0 20px' }}
+              />
+
+              <Descriptions
+                bordered
+                size="middle"
+                column={{ xs: 1, sm: 2 }}
+                items={verificationItems}
+              />
+
+              <Divider style={{ marginBlock: 20 }} />
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <Space size={6}>
+                  <SafetyCertificateOutlined
+                    aria-hidden="true"
+                    style={{ color: token.colorSuccess }}
+                  />
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    Dữ liệu xác thực trực tiếp từ Phòng Công tác Sinh viên — Trường Đại học Đại Nam.
+                  </Text>
+                </Space>
+                <Tag color="green" bordered={false} style={{ marginInlineEnd: 0 }}>
+                  Xác thực trực tuyến
+                </Tag>
+              </div>
+            </div>
+          </Watermark>
         </Card>
       ) : (
-        <Card className="space-y-3 border-rose-200 bg-rose-50 text-center">
-          <ShieldAlert className="mx-auto h-10 w-10 text-rose-600" />
-          <h1 className="text-lg font-bold text-rose-900">Chứng nhận không hợp lệ</h1>
-          <p className="text-sm text-rose-700">{error || 'Không tìm thấy mã chứng nhận trên hệ thống.'}</p>
+        <Card>
+          <Result
+            status="error"
+            title="Không tìm thấy chứng nhận hợp lệ"
+            subTitle={
+              error ||
+              'Mã chứng nhận không tồn tại trên hệ thống hoặc đã bị nhập sai. Vui lòng kiểm tra kỹ mã DNU-CERT-... in trên góc dưới bản chứng nhận PDF và thử lại.'
+            }
+          />
         </Card>
       )}
     </div>

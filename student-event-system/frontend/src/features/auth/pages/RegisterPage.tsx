@@ -1,53 +1,70 @@
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  AlertCircle,
-  Building2,
-  Eye,
-  EyeOff,
-  IdCard,
-  Loader2,
-  Lock,
-  Mail,
-  User,
-  UserPlus,
-} from 'lucide-react';
+  IdcardOutlined,
+  LockOutlined,
+  MailOutlined,
+  UserAddOutlined,
+  UserOutlined,
+} from '@ant-design/icons';
+import { Alert, Button, Col, Divider, Form, Input, Row, Select, Typography } from 'antd';
 import { DnuAuthShell } from '@/features/auth/components/DnuAuthShell';
 import { authApi } from '@/features/auth/api';
 import { FacultyItem } from '@/features/auth/types';
 import { useAuthStore } from '@/store/authStore';
 import { toast } from '@/store/toastStore';
 
+const { Text } = Typography;
+
+interface RegisterFormValues {
+  studentCode: string;
+  fullName: string;
+  facultyId?: string;
+  email: string;
+  password: string;
+}
+
 export function RegisterPage() {
   const navigate = useNavigate();
   const setAuth = useAuthStore((s) => s.setAuth);
-  const errorRef = useRef<HTMLDivElement>(null);
+  const [form] = Form.useForm<RegisterFormValues>();
 
   const [faculties, setFaculties] = useState<FacultyItem[]>([]);
-  const [studentCode, setStudentCode] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [facultyId, setFacultyId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    authApi.listFaculties().then(setFaculties).catch(() => {});
+    let active = true;
+    authApi
+      .listFaculties()
+      .then((list) => {
+        if (active) setFaculties(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  const facultyOptions = useMemo(
+    () =>
+      faculties.map((f) => ({
+        value: f.id,
+        label: `${f.code} — ${f.name}`,
+      })),
+    [faculties]
+  );
+
+  async function handleFinish(values: RegisterFormValues) {
     setError(null);
     setLoading(true);
     try {
       const result = await authApi.register({
-        studentCode: studentCode.trim(),
-        fullName: fullName.trim(),
-        email: email.trim(),
-        password,
-        facultyId: facultyId || null,
+        studentCode: values.studentCode.trim(),
+        fullName: values.fullName.trim(),
+        email: values.email.trim(),
+        password: values.password,
+        facultyId: values.facultyId || null,
       });
       setAuth(result.accessToken, result.refreshToken, result.user);
       toast.success('Đăng ký tài khoản sinh viên thành công!');
@@ -56,7 +73,6 @@ export function RegisterPage() {
       const msg = err instanceof Error ? err.message : 'Đăng ký tài khoản thất bại.';
       setError(msg);
       toast.error(msg);
-      window.requestAnimationFrame(() => errorRef.current?.focus());
     } finally {
       setLoading(false);
     }
@@ -65,199 +81,131 @@ export function RegisterPage() {
   return (
     <DnuAuthShell
       title="Đăng ký Tài khoản Sinh viên"
-      subtitle="Khởi tạo hồ sơ sinh viên DNU với 100 điểm uy tín mặc định."
-      showcaseTitle="Gia nhập Cộng đồng Sự kiện Năng động Đại học Đại Nam"
+      subtitle="Khởi tạo hồ sơ sinh viên Đại học Đại Nam với 100 điểm uy tín mặc định."
+      showcaseTitle="Đăng ký Hồ sơ Tham gia Sự kiện & Tích lũy Điểm rèn luyện"
     >
-      <div className="space-y-5">
-        {error && (
-          <div
-            ref={errorRef}
-            role="alert"
-            tabIndex={-1}
-            className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-sm text-rose-800 focus:outline-none focus:ring-2 focus:ring-rose-400"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />
-            <span>{error}</span>
-          </div>
-        )}
+      <div className="space-y-4">
+        {error ? (
+          <Alert
+            type="error"
+            showIcon
+            closable
+            message={error}
+            onClose={() => setError(null)}
+          />
+        ) : null}
 
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label
-                htmlFor="reg-student-code"
-                className="block text-sm font-semibold text-stone-800"
+        <Form<RegisterFormValues>
+          form={form}
+          layout="vertical"
+          requiredMark={false}
+          size="large"
+          onFinish={(values) => void handleFinish(values)}
+        >
+          <Row gutter={12}>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="studentCode"
+                label="Mã số sinh viên (MSSV)"
+                rules={[{ required: true, message: 'Vui lòng nhập MSSV.' }]}
               >
-                Mã số sinh viên (MSSV)
-              </label>
-              <div className="relative">
-                <IdCard
-                  aria-hidden="true"
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400"
-                />
-                <input
-                  id="reg-student-code"
-                  name="studentCode"
+                <Input
                   type="text"
                   autoComplete="username"
-                  required
-                  value={studentCode}
-                  onChange={(e) => setStudentCode(e.target.value)}
+                  disabled={loading}
+                  prefix={<IdcardOutlined aria-hidden="true" style={{ opacity: 0.45 }} />}
                   placeholder="1671020099"
-                  className="h-11 w-full rounded-xl border border-stone-300 bg-white pl-9 pr-3 text-sm text-stone-900 placeholder:text-stone-400 focus:border-[#F36F21] focus:outline-none focus:ring-4 focus:ring-[#F36F21]/20"
                 />
-              </div>
-            </div>
+              </Form.Item>
+            </Col>
 
-            <div className="space-y-1">
-              <label
-                htmlFor="reg-fullname"
-                className="block text-sm font-semibold text-stone-800"
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="fullName"
+                label="Họ và tên"
+                rules={[{ required: true, message: 'Vui lòng nhập họ và tên.' }]}
               >
-                Họ và tên
-              </label>
-              <div className="relative">
-                <User
-                  aria-hidden="true"
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400"
-                />
-                <input
-                  id="reg-fullname"
-                  name="name"
+                <Input
                   type="text"
                   autoComplete="name"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
+                  disabled={loading}
+                  prefix={<UserOutlined aria-hidden="true" style={{ opacity: 0.45 }} />}
                   placeholder="Nguyễn Văn A"
-                  className="h-11 w-full rounded-xl border border-stone-300 bg-white pl-9 pr-3 text-sm text-stone-900 placeholder:text-stone-400 focus:border-[#F36F21] focus:outline-none focus:ring-4 focus:ring-[#F36F21]/20"
                 />
-              </div>
-            </div>
-          </div>
+              </Form.Item>
+            </Col>
+          </Row>
 
-          <div className="space-y-1">
-            <label
-              htmlFor="reg-faculty"
-              className="block text-sm font-semibold text-stone-800"
-            >
-              Khoa / Viện đào tạo
-            </label>
-            <div className="relative">
-              <Building2
-                aria-hidden="true"
-                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400"
-              />
-              <select
-                id="reg-faculty"
-                value={facultyId}
-                onChange={(e) => setFacultyId(e.target.value)}
-                className="h-11 w-full rounded-xl border border-stone-300 bg-white pl-10 pr-3 text-sm text-stone-900 focus:border-[#F36F21] focus:outline-none focus:ring-4 focus:ring-[#F36F21]/20"
-              >
-                <option value="">-- Chọn Khoa / Viện --</option>
-                {faculties.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.code} — {f.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+          <Form.Item name="facultyId" label="Khoa / Viện đào tạo">
+            <Select
+              showSearch
+              allowClear
+              disabled={loading}
+              optionFilterProp="label"
+              placeholder="Chọn Khoa / Viện đào tạo"
+              options={facultyOptions}
+            />
+          </Form.Item>
 
-          <div className="space-y-1">
-            <label
-              htmlFor="reg-email"
-              className="block text-sm font-semibold text-stone-800"
-            >
-              Email DNU
-            </label>
-            <div className="relative">
-              <Mail
-                aria-hidden="true"
-                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400"
-              />
-              <input
-                id="reg-email"
-                name="email"
-                type="email"
-                autoComplete="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="sv99@dainam.edu.vn"
-                className="h-11 w-full rounded-xl border border-stone-300 bg-white pl-10 pr-3.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-[#F36F21] focus:outline-none focus:ring-4 focus:ring-[#F36F21]/20"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <label
-              htmlFor="reg-password"
-              className="block text-sm font-semibold text-stone-800"
-            >
-              Mật khẩu (tối thiểu 8 ký tự)
-            </label>
-            <div className="relative">
-              <Lock
-                aria-hidden="true"
-                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400"
-              />
-              <input
-                id="reg-password"
-                name="new-password"
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="new-password"
-                required
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Nhập mật khẩu an toàn"
-                className="h-11 w-full rounded-xl border border-stone-300 bg-white pl-10 pr-12 text-sm text-stone-900 placeholder:text-stone-400 focus:border-[#F36F21] focus:outline-none focus:ring-4 focus:ring-[#F36F21]/20"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                aria-pressed={showPassword}
-                className="absolute right-1.5 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-stone-500 transition-colors hover:bg-stone-100 hover:text-stone-800"
-              >
-                {showPassword ? (
-                  <EyeOff className="h-4 w-4" aria-hidden="true" />
-                ) : (
-                  <Eye className="h-4 w-4" aria-hidden="true" />
-                )}
-              </button>
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#F36F21] px-5 text-sm font-bold text-white shadow-[0_10px_24px_-6px_rgba(243,111,33,0.45)] transition-all hover:bg-[#DC5912] active:bg-[#B84308] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#F36F21]/30 disabled:cursor-not-allowed disabled:opacity-65"
+          <Form.Item
+            name="email"
+            label="Email Đại học Đại Nam"
+            rules={[
+              { required: true, message: 'Vui lòng nhập địa chỉ email.' },
+              { type: 'email', message: 'Địa chỉ email không đúng định dạng.' },
+            ]}
           >
-            {loading ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                Đang tạo tài khoản...
-              </>
-            ) : (
-              <>
-                <UserPlus className="h-4 w-4" aria-hidden="true" />
-                Tạo tài khoản Sinh viên DNU
-              </>
-            )}
-          </button>
-        </form>
+            <Input
+              type="email"
+              autoComplete="email"
+              disabled={loading}
+              prefix={<MailOutlined aria-hidden="true" style={{ opacity: 0.45 }} />}
+              placeholder="sv99@dainam.edu.vn"
+            />
+          </Form.Item>
 
-        <p className="text-center text-sm text-stone-600">
-          Đã có tài khoản?{' '}
-          <Link
-            to="/login"
-            className="font-bold text-[#B84308] underline-offset-4 hover:text-[#DC5912] hover:underline"
+          <Form.Item
+            name="password"
+            label="Mật khẩu"
+            rules={[
+              { required: true, message: 'Vui lòng nhập mật khẩu.' },
+              { min: 8, message: 'Mật khẩu phải có ít nhất 8 ký tự.' },
+            ]}
           >
+            <Input.Password
+              autoComplete="new-password"
+              disabled={loading}
+              prefix={<LockOutlined aria-hidden="true" style={{ opacity: 0.45 }} />}
+              placeholder="Tối thiểu 8 ký tự"
+            />
+          </Form.Item>
+
+          <Form.Item style={{ marginTop: 18, marginBottom: 8 }}>
+            <Button
+              type="primary"
+              htmlType="submit"
+              size="large"
+              block
+              loading={loading}
+              icon={<UserAddOutlined aria-hidden="true" />}
+            >
+              Tạo tài khoản Sinh viên DNU
+            </Button>
+          </Form.Item>
+        </Form>
+
+        <Divider plain style={{ marginBlock: 14 }}>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            Đã có tài khoản?
+          </Text>
+        </Divider>
+
+        <div className="text-center text-sm">
+          <Text type="secondary">Quay lại trang đăng nhập hệ thống? </Text>
+          <Link to="/login" className="font-semibold">
             Đăng nhập ngay
           </Link>
-        </p>
+        </div>
       </div>
     </DnuAuthShell>
   );

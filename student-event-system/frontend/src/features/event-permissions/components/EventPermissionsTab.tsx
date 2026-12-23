@@ -1,22 +1,37 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Check,
-  Edit3,
-  Lock,
-  Search,
-  ShieldCheck,
-  Trash2,
-  UserCheck,
-  UserPlus,
-  X,
-} from 'lucide-react';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { ConfirmModal } from '@/components/ui/ConfirmModal';
-import { SkeletonRow } from '@/components/ui/Skeleton';
-import { eventsApi } from '@/features/events/api';
-import { AssignableStaffItem } from '@/features/events/types';
+  CloseOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  LockOutlined,
+  SafetyOutlined,
+  SaveOutlined,
+  SearchOutlined,
+  UserAddOutlined,
+  UserSwitchOutlined,
+} from '@ant-design/icons';
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Col,
+  Empty,
+  Input,
+  List,
+  Popconfirm,
+  Row,
+  Select,
+  Skeleton,
+  Space,
+  Switch,
+  Table,
+  Tag,
+  Tooltip,
+  Typography,
+  theme,
+} from 'antd';
+import type { TableColumnsType } from 'antd';
 import { eventPermissionsApi } from '@/features/event-permissions/api';
 import {
   EVENT_PERMISSION_META,
@@ -26,35 +41,45 @@ import {
   PERMISSION_PRESETS,
   PermissionUserLookupItem,
 } from '@/features/event-permissions/types';
+import { eventsApi } from '@/features/events/api';
+import { AssignableStaffItem } from '@/features/events/types';
 import { getRoleDisplayLabel, useAuthStore } from '@/store/authStore';
 import { toast } from '@/store/toastStore';
-import { cn } from '@/utils/cn';
 import { useDebounce } from '@/utils/useDebounce';
+
+const { Text } = Typography;
 
 interface EventPermissionsTabProps {
   eventId: string;
   onPermissionsChanged?: (overview: EventPermissionsOverview) => void;
 }
 
+function samePermissionSet(a: EventPermissionFlag[], b: EventPermissionFlag[]): boolean {
+  if (a.length !== b.length) return false;
+  const setB = new Set(b);
+  return a.every((p) => setB.has(p));
+}
+
 export function EventPermissionsTab({
   eventId,
   onPermissionsChanged,
 }: EventPermissionsTabProps) {
+  const { token } = theme.useToken();
   const user = useAuthStore((s) => s.user);
   const isAdmin = user?.role === 'Admin';
 
   const [overview, setOverview] = useState<EventPermissionsOverview | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Block 1: Manager Permissions State (Admin editable)
+  // Block 1: Manager Permissions
   const [assignableManagers, setAssignableManagers] = useState<AssignableStaffItem[]>([]);
   const [selectedManagerId, setSelectedManagerId] = useState('');
   const [managerPerms, setManagerPerms] = useState<EventPermissionFlag[]>([]);
   const [savingManager, setSavingManager] = useState(false);
 
-  // Block 2: Add / Edit Staff Assignment State
+  // Block 2: Add / Edit Staff Assignment Panel
   const [lookupQuery, setLookupQuery] = useState('');
-  const debouncedLookup = useDebounce(lookupQuery, 300);
+  const debouncedLookup = useDebounce(lookupQuery, 250);
   const [lookupResults, setLookupResults] = useState<PermissionUserLookupItem[]>([]);
   const [searchingUsers, setSearchingUsers] = useState(false);
 
@@ -64,9 +89,10 @@ export function EventPermissionsTab({
   const [staffPerms, setStaffPerms] = useState<EventPermissionFlag[]>(['OperateScanner']);
   const [savingStaff, setSavingStaff] = useState(false);
 
-  // Revoke confirmation
-  const [revokeTarget, setRevokeTarget] = useState<EventStaffPermissionItem | null>(null);
-  const [revoking, setRevoking] = useState(false);
+  // Block 2: Inline IAM Matrix Edits per Staff Row
+  const [matrixDrafts, setMatrixDrafts] = useState<Record<string, EventPermissionFlag[]>>({});
+  const [savingRowUserId, setSavingRowUserId] = useState<string | null>(null);
+  const [revokingUserId, setRevokingUserId] = useState<string | null>(null);
 
   const onPermissionsChangedRef = useRef(onPermissionsChanged);
   useEffect(() => {
@@ -84,6 +110,7 @@ export function EventPermissionsTab({
       setAssignableManagers(managers);
       setSelectedManagerId(res.manager.userId);
       setManagerPerms(res.manager.permissions);
+      setMatrixDrafts({});
       onPermissionsChangedRef.current?.(res);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Không tải được cấu hình phân quyền sự kiện.');
@@ -96,7 +123,7 @@ export function EventPermissionsTab({
     void loadPermissions();
   }, [loadPermissions]);
 
-  // Maximum permission ceiling the current actor is legally allowed to delegate (Anti-Privilege Escalation)
+  // Anti-Privilege Escalation ceiling
   const allowedCeiling = useMemo<Set<EventPermissionFlag>>(() => {
     if (!overview) return new Set();
     if (isAdmin) {
@@ -109,18 +136,28 @@ export function EventPermissionsTab({
   // Search users for staff permission assignment
   useEffect(() => {
     if (!overview?.canManageStaffPermissions) return;
+    let active = true;
     setSearchingUsers(true);
     eventPermissionsApi
       .lookupUsers(eventId, debouncedLookup)
-      .then(setLookupResults)
-      .catch(() => setLookupResults([]))
-      .finally(() => setSearchingUsers(false));
+      .then((list) => {
+        if (active) setLookupResults(list);
+      })
+      .catch(() => {
+        if (active) setLookupResults([]);
+      })
+      .finally(() => {
+        if (active) setSearchingUsers(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [eventId, debouncedLookup, overview?.canManageStaffPermissions]);
 
-  function toggleManagerFlag(flag: EventPermissionFlag) {
+  function toggleManagerFlag(flag: EventPermissionFlag, checked: boolean) {
     if (!overview?.canEditManagerPermissions) return;
     setManagerPerms((prev) =>
-      prev.includes(flag) ? prev.filter((p) => p !== flag) : [...prev, flag]
+      checked ? (prev.includes(flag) ? prev : [...prev, flag]) : prev.filter((p) => p !== flag)
     );
   }
 
@@ -150,15 +187,15 @@ export function EventPermissionsTab({
     setStaffPerms(allowedPerms);
     if (allowedPerms.length < preset.permissions.length) {
       toast.warning(
-        'Một số quyền trong gói mẫu đã được tự động ẩn vì vượt quá phạm vi quyền bạn được cấp ở sự kiện này.'
+        'Một số quyền trong gói mẫu đã được tự động khóa vì vượt quá phạm vi quyền bạn được cấp ở sự kiện này.'
       );
     }
   }
 
-  function toggleStaffFlag(flag: EventPermissionFlag) {
+  function toggleStaffFlag(flag: EventPermissionFlag, checked: boolean) {
     if (!allowedCeiling.has(flag)) return;
     setStaffPerms((prev) =>
-      prev.includes(flag) ? prev.filter((p) => p !== flag) : [...prev, flag]
+      checked ? (prev.includes(flag) ? prev : [...prev, flag]) : prev.filter((p) => p !== flag)
     );
   }
 
@@ -220,474 +257,560 @@ export function EventPermissionsTab({
     }
   }
 
-  async function handleConfirmRevoke() {
-    if (!revokeTarget) return;
-    setRevoking(true);
+  function toggleMatrixFlag(
+    staff: EventStaffPermissionItem,
+    flag: EventPermissionFlag,
+    checked: boolean
+  ) {
+    if (!overview?.canManageStaffPermissions || !allowedCeiling.has(flag)) return;
+    setMatrixDrafts((prev) => {
+      const current = prev[staff.userId] ?? staff.permissions;
+      const next = checked
+        ? current.includes(flag)
+          ? current
+          : [...current, flag]
+        : current.filter((p) => p !== flag);
+      return { ...prev, [staff.userId]: next };
+    });
+  }
+
+  async function handleSaveMatrixRow(staff: EventStaffPermissionItem) {
+    const nextPerms = matrixDrafts[staff.userId] ?? staff.permissions;
+    if (nextPerms.length === 0) {
+      toast.error('Nhân sự phải có ít nhất 1 quyền hoặc nhấn Thu hồi để gỡ khỏi sự kiện.');
+      return;
+    }
+    setSavingRowUserId(staff.userId);
     try {
-      await eventPermissionsApi.removeStaffPermission(eventId, revokeTarget.userId);
-      toast.success(`Đã thu hồi quyền của ${revokeTarget.fullName} trên sự kiện này.`);
-      setRevokeTarget(null);
+      await eventPermissionsApi.updateStaffPermission(eventId, staff.userId, {
+        userId: staff.userId,
+        roleLabel: staff.roleLabel,
+        permissions: nextPerms,
+      });
+      toast.success(`Đã lưu ma trận quyền cho ${staff.fullName}.`);
+      await loadPermissions();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Lưu ma trận quyền thất bại.');
+    } finally {
+      setSavingRowUserId(null);
+    }
+  }
+
+  async function handleRevokeStaff(staff: EventStaffPermissionItem) {
+    setRevokingUserId(staff.userId);
+    try {
+      await eventPermissionsApi.removeStaffPermission(eventId, staff.userId);
+      toast.success(`Đã thu hồi quyền của ${staff.fullName} trên sự kiện này.`);
       await loadPermissions();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Không thể thu hồi quyền.');
     } finally {
-      setRevoking(false);
+      setRevokingUserId(null);
     }
   }
 
   if (loading) {
-    return <SkeletonRow variant="card" count={2} />;
+    return <Skeleton active paragraph={{ rows: 6 }} />;
   }
 
   if (!overview) {
     return (
-      <Card className="text-center text-sm text-[#7A7068] dark:text-[#9C9289]">
-        Không có dữ liệu phân quyền cho sự kiện này.
-      </Card>
+      <Empty
+        image={Empty.PRESENTED_IMAGE_SIMPLE}
+        description="Không có dữ liệu phân quyền cho sự kiện này."
+      />
     );
   }
 
   const managerDirty =
     selectedManagerId !== overview.manager.userId ||
-    managerPerms.length !== overview.manager.permissions.length ||
-    managerPerms.some((p) => !overview.manager.permissions.includes(p));
+    !samePermissionSet(managerPerms, overview.manager.permissions);
+
+  const matrixColumns: TableColumnsType<EventStaffPermissionItem> = [
+    {
+      title: 'Nhân sự hỗ trợ',
+      key: 'staff',
+      fixed: 'left',
+      width: 220,
+      render: (_, st) => (
+        <div>
+          <Text strong style={{ display: 'block', fontSize: 13 }}>
+            {st.fullName}
+            {st.studentCode ? (
+              <Text type="secondary" code style={{ marginLeft: 6, fontSize: 11 }}>
+                {st.studentCode}
+              </Text>
+            ) : null}
+          </Text>
+          <Text type="secondary" style={{ display: 'block', fontSize: 11.5 }}>
+            {st.email} · {getRoleDisplayLabel(st.baseRole)}
+          </Text>
+          <Tag color="orange" bordered={false} style={{ marginTop: 4, marginInlineEnd: 0, fontSize: 11 }}>
+            {st.roleLabel}
+          </Tag>
+        </div>
+      ),
+    },
+    ...EVENT_PERMISSION_META.map((perm) => ({
+      title: (
+        <Tooltip title={perm.description}>
+          <span className="text-xs">{perm.shortLabel}</span>
+        </Tooltip>
+      ),
+      key: perm.key,
+      width: 105,
+      align: 'center' as const,
+      render: (_: unknown, st: EventStaffPermissionItem) => {
+        const activePerms = matrixDrafts[st.userId] ?? st.permissions;
+        const checked = activePerms.includes(perm.key);
+        const locked = !overview.canManageStaffPermissions || !allowedCeiling.has(perm.key);
+        return (
+          <Tooltip
+            title={
+              locked && !overview.canManageStaffPermissions
+                ? 'Bạn không có quyền chỉnh sửa'
+                : locked
+                  ? 'Nằm ngoài phạm vi quyền được ủy quyền'
+                  : perm.label
+            }
+          >
+            <Checkbox
+              checked={checked}
+              disabled={locked || savingRowUserId === st.userId}
+              aria-label={`${perm.label} cho ${st.fullName}`}
+              onChange={(e) => toggleMatrixFlag(st, perm.key, e.target.checked)}
+            />
+          </Tooltip>
+        );
+      },
+    })),
+    ...(overview.canManageStaffPermissions
+      ? [
+          {
+            title: 'Thao tác',
+            key: 'actions',
+            width: 165,
+            align: 'right' as const,
+            render: (_: unknown, st: EventStaffPermissionItem) => {
+              const draft = matrixDrafts[st.userId];
+              const isDirty = Boolean(draft && !samePermissionSet(draft, st.permissions));
+              return (
+                <Space size={4}>
+                  {isDirty ? (
+                    <Button
+                      type="primary"
+                      size="small"
+                      icon={<SaveOutlined aria-hidden="true" />}
+                      loading={savingRowUserId === st.userId}
+                      onClick={() => void handleSaveMatrixRow(st)}
+                    >
+                      Lưu
+                    </Button>
+                  ) : (
+                    <Tooltip title="Chỉnh sửa nhãn nhiệm vụ & quyền">
+                      <Button
+                        size="small"
+                        icon={<EditOutlined aria-hidden="true" />}
+                        onClick={() => startEditStaff(st)}
+                      />
+                    </Tooltip>
+                  )}
+                  <Popconfirm
+                    title="Thu hồi quyền hỗ trợ?"
+                    description={`Thu hồi toàn bộ quyền của ${st.fullName} trên sự kiện "${overview.eventTitle}".`}
+                    okText="Thu hồi"
+                    cancelText="Hủy"
+                    okButtonProps={{ danger: true, loading: revokingUserId === st.userId }}
+                    onConfirm={() => void handleRevokeStaff(st)}
+                  >
+                    <Button
+                      danger
+                      size="small"
+                      icon={<DeleteOutlined aria-hidden="true" />}
+                      loading={revokingUserId === st.userId}
+                    >
+                      Thu hồi
+                    </Button>
+                  </Popconfirm>
+                </Space>
+              );
+            },
+          },
+        ]
+      : []),
+  ];
 
   return (
     <div className="space-y-5">
       {/* BLOCK 1: EVENT MANAGER SCOPED PERMISSIONS */}
-      <Card className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#EFEAE4] pb-3.5 dark:border-[#2B2623]">
-          <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-[#181512] dark:text-[#FAF6F3]">
-              <UserCheck className="h-5 w-5 text-[#F36F21]" aria-hidden="true" />
-              Quyền Chủ nhiệm trên Sự kiện này
-            </h2>
-            <p className="mt-0.5 text-xs text-[#7A7068] dark:text-[#9C9289]">
-              {overview.canEditManagerPermissions
-                ? 'Quản trị viên Phòng CTSV có thể đổi Chủ nhiệm phụ trách và bật/tắt chi tiết từng quyền cho riêng sự kiện này.'
-                : 'Phạm vi quyền điều hành mà Phòng CTSV cấp cho Chủ nhiệm trên sự kiện này (cô lập, không ảnh hưởng sự kiện khác).'}
-            </p>
-          </div>
-          {overview.canEditManagerPermissions && (
+      <Card
+        size="small"
+        title={
+          <Space size={8}>
+            <UserSwitchOutlined aria-hidden="true" style={{ color: token.colorPrimary }} />
+            <span>Chủ nhiệm phụ trách &amp; Khung quyền trên sự kiện này</span>
+          </Space>
+        }
+        extra={
+          overview.canEditManagerPermissions ? (
             <Button
-              type="button"
-              size="sm"
-              disabled={savingManager || !managerDirty}
+              type="primary"
+              size="small"
+              icon={<SaveOutlined aria-hidden="true" />}
+              loading={savingManager}
+              disabled={!managerDirty}
               onClick={() => void handleSaveManagerPermissions()}
             >
-              {savingManager ? 'Đang lưu...' : 'Lưu quyền Chủ nhiệm'}
+              Lưu quyền Chủ nhiệm
             </Button>
-          )}
-        </div>
-
-        {/* Manager Selector / Read-Only Info */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#FAF7F4] p-3.5 dark:bg-[#211E1B]">
-          <div>
-            <p className="text-xs font-medium text-[#7A7068] dark:text-[#9C9289]">
-              Chủ nhiệm phụ trách hiện tại
-            </p>
-            <p className="text-sm font-bold text-[#181512] dark:text-[#FAF6F3]">
-              {overview.manager.fullName}{' '}
-              {overview.manager.staffCode && (
-                <span className="font-mono text-xs font-medium text-[#7A7068] dark:text-[#9C9289]">
-                  ({overview.manager.staffCode})
-                </span>
-              )}
-            </p>
-            <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">
-              {overview.manager.email}
-              {overview.manager.facultyName ? ` · ${overview.manager.facultyName}` : ''}
-            </p>
-          </div>
-
-          {overview.canEditManagerPermissions && assignableManagers.length > 0 && (
-            <div className="w-full sm:w-72">
-              <label
-                htmlFor="event-perm-manager-select"
-                className="mb-1 block text-[11px] font-semibold text-[#5C534D] dark:text-[#C7BEB6]"
-              >
-                Đổi Chủ nhiệm cho sự kiện này
-              </label>
-              <select
-                id="event-perm-manager-select"
-                value={selectedManagerId}
-                onChange={(e) => setSelectedManagerId(e.target.value)}
-                className="w-full rounded-xl border border-[#E2DAD1] bg-white px-3 py-2 text-xs font-semibold text-[#181512] dark:border-[#38322D] dark:bg-[#161412] dark:text-[#FAF6F3]"
-              >
-                {assignableManagers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.fullName} ({m.facultyName || m.email})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-        </div>
-
-        {/* 6 Granular Permission Switches */}
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-          {EVENT_PERMISSION_META.map((perm) => {
-            const enabled = managerPerms.includes(perm.key);
-            const editable = overview.canEditManagerPermissions;
-            return (
-              <button
-                key={perm.key}
-                type="button"
-                role="switch"
-                aria-checked={enabled}
-                disabled={!editable}
-                onClick={() => toggleManagerFlag(perm.key)}
-                className={cn(
-                  'flex items-start justify-between gap-3 rounded-xl border p-3 text-left transition-colors',
-                  editable ? 'cursor-pointer' : 'cursor-default',
-                  enabled
-                    ? 'border-[#F36F21]/50 bg-[#FFF5EE] dark:border-[#F36F21]/45 dark:bg-[#F36F21]/14'
-                    : 'border-[#EFEAE4] bg-white opacity-80 dark:border-[#2B2623] dark:bg-[#161412]'
-                )}
-              >
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-[#181512] dark:text-[#FAF6F3]">
-                    {perm.label}
-                  </p>
-                  <p className="mt-0.5 text-[11px] leading-snug text-[#7A7068] dark:text-[#9C9289]">
-                    {perm.description}
-                  </p>
-                </div>
-                <span
-                  className={cn(
-                    'mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors',
-                    enabled ? 'justify-end bg-[#F36F21]' : 'justify-start bg-[#D5CCC4] dark:bg-[#38322D]'
-                  )}
-                >
-                  <span className="h-4 w-4 rounded-full bg-white shadow-sm" />
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </Card>
-
-      {/* BLOCK 2: PER-EVENT DELEGATED STAFF PERMISSIONS */}
-      <Card className="space-y-4">
-        <div className="border-b border-[#EFEAE4] pb-3.5 dark:border-[#2B2623]">
-          <h2 className="flex items-center gap-2 text-base font-bold text-[#181512] dark:text-[#FAF6F3]">
-            <ShieldCheck className="h-5 w-5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-            Nhân sự được phân quyền riêng cho Sự kiện này ({overview.staffAssignments.length})
-          </h2>
-          <p className="mt-0.5 text-xs text-[#7A7068] dark:text-[#9C9289]">
-            Mọi quyền cấp ở đây chỉ có hiệu lực cô lập trên sự kiện <strong>{overview.eventTitle}</strong>, hoàn toàn không cấp quyền sang các sự kiện khác.
-          </p>
-        </div>
-
-        {overview.canManageStaffPermissions ? (
-          <form
-            onSubmit={handleSaveStaffPermission}
-            className="space-y-4 rounded-2xl border border-[#EFEAE4] bg-[#FAF7F4] p-4 dark:border-[#2B2623] dark:bg-[#211E1B]/70"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="flex items-center gap-1.5 text-xs font-bold text-[#181512] dark:text-[#FAF6F3]">
-                <UserPlus className="h-4 w-4 text-[#F36F21]" aria-hidden="true" />
-                {editingStaff
-                  ? `Đang chỉnh quyền của: ${editingStaff.fullName}`
-                  : 'Cấp quyền nhanh cho nhân sự hỗ trợ trong sự kiện này'}
-              </p>
-              {editingStaff && (
-                <button
-                  type="button"
-                  onClick={resetStaffEditor}
-                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-[#7A7068] hover:text-[#181512] dark:text-[#9C9289]"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  Hủy sửa
-                </button>
-              )}
-            </div>
-
-            {/* Step 1: Search & Pick User */}
-            {!editingStaff && (
-              <div className="space-y-2">
-                <div className="relative">
-                  <Search
-                    className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#8A8078]"
-                    aria-hidden="true"
-                  />
-                  <input
-                    id="event-perm-user-search"
-                    type="text"
-                    value={lookupQuery}
-                    onChange={(e) => setLookupQuery(e.target.value)}
-                    placeholder="Tìm tài khoản theo Tên, MSSV hoặc Email DNU..."
-                    className="w-full rounded-xl border border-[#E2DAD1] bg-white py-2 pl-9 pr-3 text-sm text-[#181512] focus:border-[#F36F21] focus:outline-none dark:border-[#38322D] dark:bg-[#161412] dark:text-[#FAF6F3]"
-                  />
-                </div>
-
-                {selectedStaffUser ? (
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[#F36F21]/50 bg-[#FFF5EE] px-3 py-2 text-xs dark:border-[#F36F21]/40 dark:bg-[#F36F21]/15">
-                    <div>
-                      <p className="font-bold text-[#181512] dark:text-[#FAF6F3]">
-                        {selectedStaffUser.fullName}{' '}
-                        {selectedStaffUser.studentCode && (
-                          <span className="font-mono text-[#7A7068] dark:text-[#9C9289]">
-                            ({selectedStaffUser.studentCode})
-                          </span>
-                        )}
-                      </p>
-                      <p className="text-[11px] text-[#7A7068] dark:text-[#C7BEB6]">
-                        {selectedStaffUser.email} · Vai trò gốc: {getRoleDisplayLabel(selectedStaffUser.role)}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedStaffUser(null)}
-                      className="cursor-pointer rounded-lg p-1 text-[#7A7068] hover:bg-white/70 dark:hover:bg-black/20"
-                      aria-label="Đổi người khác"
-                    >
-                      <X className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="max-h-40 space-y-1 overflow-y-auto rounded-xl border border-[#EFEAE4] bg-white p-1.5 dark:border-[#2B2623] dark:bg-[#161412]">
-                    {searchingUsers ? (
-                      <p className="py-3 text-center text-xs text-[#8A8078]">Đang tìm tài khoản...</p>
-                    ) : lookupResults.length === 0 ? (
-                      <p className="py-3 text-center text-xs text-[#8A8078]">
-                        Không tìm thấy tài khoản phù hợp.
-                      </p>
-                    ) : (
-                      lookupResults.map((u) => (
-                        <button
-                          key={u.id}
-                          type="button"
-                          onClick={() => setSelectedStaffUser(u)}
-                          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors hover:bg-[#FAF7F4] dark:hover:bg-[#221F1C]"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate font-semibold text-[#181512] dark:text-[#FAF6F3]">
-                              {u.fullName}{' '}
-                              {u.studentCode && (
-                                <span className="font-mono font-normal text-[#7A7068]">
-                                  ({u.studentCode})
-                                </span>
-                              )}
-                            </p>
-                            <p className="truncate text-[11px] text-[#7A7068] dark:text-[#9C9289]">
-                              {u.email}
-                            </p>
-                          </div>
-                          <Badge tone="neutral">{getRoleDisplayLabel(u.role)}</Badge>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Step 2: 1-Click Presets + Role Label */}
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-              <div className="md:col-span-7">
-                <p className="mb-1.5 text-[11px] font-semibold text-[#5C534D] dark:text-[#C7BEB6]">
-                  Chọn nhanh gói quyền mẫu (1 chạm)
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {PERMISSION_PRESETS.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => applyPreset(preset)}
-                      className="cursor-pointer rounded-full border border-[#E2DAD1] bg-white px-3 py-1.5 text-xs font-semibold text-[#3F3832] transition-colors hover:border-[#F36F21] hover:bg-[#FFF5EE] hover:text-[#D8530A] dark:border-[#38322D] dark:bg-[#161412] dark:text-[#D5CCC4] dark:hover:border-[#F36F21] dark:hover:text-[#FF944D]"
-                    >
-                      {preset.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="md:col-span-5">
-                <label
-                  htmlFor="event-perm-role-label"
-                  className="mb-1 block text-[11px] font-semibold text-[#5C534D] dark:text-[#C7BEB6]"
-                >
-                  Nhãn nhiệm vụ tại sự kiện *
-                </label>
-                <input
-                  id="event-perm-role-label"
-                  type="text"
-                  required
-                  maxLength={80}
-                  value={staffRoleLabel}
-                  onChange={(e) => setStaffRoleLabel(e.target.value)}
-                  placeholder="VD: Lễ tân Đón VIP"
-                  className="w-full rounded-xl border border-[#E2DAD1] bg-white px-3 py-1.5 text-xs font-semibold text-[#181512] dark:border-[#38322D] dark:bg-[#161412] dark:text-[#FAF6F3]"
-                />
-              </div>
-            </div>
-
-            {/* Step 3: Granular Flag Selector with Anti-Escalation Lock */}
-            <div>
-              <p className="mb-1.5 text-[11px] font-semibold text-[#5C534D] dark:text-[#C7BEB6]">
-                Chọn chi tiết quyền trên sự kiện này
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {EVENT_PERMISSION_META.map((perm) => {
-                  const locked = !allowedCeiling.has(perm.key);
-                  const active = staffPerms.includes(perm.key);
-                  return (
-                    <button
-                      key={perm.key}
-                      type="button"
-                      aria-pressed={active}
-                      disabled={locked}
-                      title={
-                        locked
-                          ? 'Bạn không có quyền này trên sự kiện nên không thể cấp cho nhân sự khác (chống leo thang đặc quyền).'
-                          : perm.description
-                      }
-                      onClick={() => toggleStaffFlag(perm.key)}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors',
-                        locked
-                          ? 'cursor-not-allowed border-[#EFEAE4] bg-[#F3EFEA] text-[#9C9289] opacity-65 dark:border-[#2B2623] dark:bg-[#161412] dark:text-[#6B615A]'
-                          : active
-                            ? 'cursor-pointer border-[#F36F21] bg-[#FDEEE3] text-[#D8530A] dark:border-[#F36F21]/60 dark:bg-[#F36F21]/20 dark:text-[#FF944D]'
-                            : 'cursor-pointer border-[#E2DAD1] bg-white text-[#5C534D] hover:border-[#F36F21]/40 dark:border-[#38322D] dark:bg-[#161412] dark:text-[#C7BEB6]'
-                      )}
-                    >
-                      {locked ? (
-                        <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      ) : active ? (
-                        <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      ) : null}
-                      <span>{perm.shortLabel}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              {!isAdmin && allowedCeiling.size < EVENT_PERMISSION_META.length && (
-                <p className="mt-1.5 flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-300">
-                  <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  Các quyền có biểu tượng khóa nằm ngoài phạm vi Phòng CTSV cấp cho sự kiện này nên không thể ủy quyền lại.
-                </p>
-              )}
-            </div>
-
-            <div className="flex justify-end">
-              <Button type="submit" size="sm" disabled={savingStaff || !selectedStaffUser || staffPerms.length === 0}>
-                {savingStaff
-                  ? 'Đang lưu...'
-                  : editingStaff
-                    ? 'Lưu thay đổi quyền'
-                    : 'Cấp quyền cho nhân sự'}
-              </Button>
-            </div>
-          </form>
-        ) : (
-          <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/12 dark:text-amber-200">
-            Phòng CTSV đang khóa quyền <strong>Phân quyền nhân sự</strong> của bạn trên sự kiện này. Bạn chỉ có thể xem danh sách hiện tại.
-          </div>
-        )}
-
-        {/* Assigned Staff Table */}
-        {overview.staffAssignments.length === 0 ? (
-          <p className="py-6 text-center text-xs text-[#7A7068] dark:text-[#9C9289]">
-            Chưa có nhân sự hỗ trợ nào được phân quyền riêng trên sự kiện này.
-          </p>
-        ) : (
-          <div className="overflow-x-auto rounded-xl border border-[#EFEAE4] dark:border-[#2B2623]">
-            <table className="min-w-full divide-y divide-[#EFEAE4] text-left text-sm dark:divide-[#2B2623]">
-              <thead className="bg-[#F7F4F0] text-xs uppercase text-[#7A7068] dark:bg-[#211E1B] dark:text-[#9C9289]">
-                <tr>
-                  <th className="px-4 py-3">Nhân sự</th>
-                  <th className="px-4 py-3">Vai trò sự kiện</th>
-                  <th className="px-4 py-3">Quyền được cấp</th>
-                  {overview.canManageStaffPermissions && (
-                    <th className="px-4 py-3 text-right">Thao tác</th>
-                  )}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#EFEAE4] dark:divide-[#2B2623]">
-                {overview.staffAssignments.map((st) => (
-                  <tr key={st.userId} className="hover:bg-[#FAF7F4] dark:hover:bg-[#221F1C]">
-                    <td className="px-4 py-3">
-                      <p className="font-semibold text-[#181512] dark:text-[#FAF6F3]">
-                        {st.fullName}{' '}
-                        {st.studentCode && (
-                          <span className="font-mono text-xs font-normal text-[#7A7068]">
-                            ({st.studentCode})
-                          </span>
-                        )}
-                      </p>
-                      <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">
-                        {st.email} · {getRoleDisplayLabel(st.baseRole)}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge tone="brand">{st.roleLabel}</Badge>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap gap-1">
-                        {st.permissions.map((flag) => {
-                          const meta = EVENT_PERMISSION_META.find((m) => m.key === flag);
-                          return (
-                            <span
-                              key={flag}
-                              className="rounded-md bg-[#F3EFEA] px-2 py-0.5 text-[11px] font-semibold text-[#3F3832] dark:bg-[#272320] dark:text-[#D5CCC4]"
-                            >
-                              {meta?.shortLabel ?? flag}
-                            </span>
-                          );
-                        })}
-                      </div>
-                    </td>
-                    {overview.canManageStaffPermissions && (
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex gap-1.5">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => startEditStaff(st)}
-                          >
-                            <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                            Sửa
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-500/40 dark:text-rose-400"
-                            onClick={() => setRevokeTarget(st)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            Thu hồi
-                          </Button>
-                        </div>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
-
-      <ConfirmModal
-        open={Boolean(revokeTarget)}
-        title="Thu hồi quyền hỗ trợ sự kiện"
-        description={
-          revokeTarget ? (
-            <>
-              Bạn có chắc chắn muốn thu hồi toàn bộ quyền thao tác của <strong>{revokeTarget.fullName}</strong> trên sự kiện{' '}
-              <strong>{overview.eventTitle}</strong>?
-            </>
           ) : null
         }
-        confirmLabel="Xác nhận thu hồi"
-        confirmVariant="danger"
-        loading={revoking}
-        onConfirm={handleConfirmRevoke}
-        onClose={() => setRevokeTarget(null)}
-      />
+      >
+        <div className="space-y-4">
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg p-3.5"
+            style={{
+              background: token.colorBgLayout,
+              border: `1px solid ${token.colorBorderSecondary}`,
+            }}
+          >
+            <div>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                Chủ nhiệm phụ trách hiện tại
+              </Text>
+              <div>
+                <Text strong style={{ fontSize: 14 }}>
+                  {overview.manager.fullName}
+                </Text>
+                {overview.manager.staffCode ? (
+                  <Text type="secondary" code style={{ marginLeft: 6, fontSize: 11.5 }}>
+                    {overview.manager.staffCode}
+                  </Text>
+                ) : null}
+              </div>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                {overview.manager.email}
+                {overview.manager.facultyName ? ` · ${overview.manager.facultyName}` : ''}
+              </Text>
+            </div>
+
+            {overview.canEditManagerPermissions && assignableManagers.length > 0 ? (
+              <div style={{ minWidth: 260 }}>
+                <Text
+                  type="secondary"
+                  style={{ display: 'block', marginBottom: 4, fontSize: 11.5 }}
+                >
+                  Đổi Chủ nhiệm phụ trách sự kiện này
+                </Text>
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  style={{ width: '100%' }}
+                  value={selectedManagerId}
+                  onChange={(val) => setSelectedManagerId(val)}
+                  options={assignableManagers.map((m) => ({
+                    value: m.id,
+                    label: `${m.fullName} (${m.facultyName || m.email})`,
+                  }))}
+                />
+              </div>
+            ) : null}
+          </div>
+
+          <Row gutter={[12, 12]}>
+            {EVENT_PERMISSION_META.map((perm) => {
+              const enabled = managerPerms.includes(perm.key);
+              const editable = overview.canEditManagerPermissions;
+              return (
+                <Col key={perm.key} xs={24} sm={12} lg={8}>
+                  <div
+                    className="flex h-full items-start justify-between gap-3 rounded-lg p-3"
+                    style={{
+                      border: `1px solid ${enabled ? token.colorPrimaryBorder : token.colorBorderSecondary}`,
+                      background: enabled ? token.colorPrimaryBg : token.colorBgContainer,
+                    }}
+                  >
+                    <div className="min-w-0">
+                      <Text strong style={{ display: 'block', fontSize: 13 }}>
+                        {perm.label}
+                      </Text>
+                      <Text
+                        type="secondary"
+                        style={{ display: 'block', marginTop: 2, fontSize: 11.5, lineHeight: 1.45 }}
+                      >
+                        {perm.description}
+                      </Text>
+                    </div>
+                    <Switch
+                      size="small"
+                      checked={enabled}
+                      disabled={!editable}
+                      aria-label={perm.label}
+                      onChange={(checked) => toggleManagerFlag(perm.key, checked)}
+                    />
+                  </div>
+                </Col>
+              );
+            })}
+          </Row>
+        </div>
+      </Card>
+
+      {/* BLOCK 2: IAM PERMISSION MATRIX FOR SUPPORTING STAFF */}
+      <Card
+        size="small"
+        title={
+          <Space size={8}>
+            <SafetyOutlined aria-hidden="true" style={{ color: token.colorSuccess }} />
+            <span>
+              Ma trận Phân quyền Nhân sự Hỗ trợ trong Sự kiện này ({overview.staffAssignments.length})
+            </span>
+          </Space>
+        }
+      >
+        <div className="space-y-4">
+          <Alert
+            type="info"
+            showIcon
+            message={`Cô lập tuyệt đối theo sự kiện "${overview.eventTitle}"`}
+            description="Mọi quyền cấp ở ma trận này chỉ có hiệu lực trên duy nhất sự kiện hiện tại và hoàn toàn không ảnh hưởng tới bất kỳ sự kiện nào khác."
+          />
+
+          {overview.canManageStaffPermissions ? (
+            <form
+              onSubmit={(e) => void handleSaveStaffPermission(e)}
+              className="space-y-4 rounded-lg p-4"
+              style={{
+                background: token.colorBgLayout,
+                border: `1px solid ${token.colorBorderSecondary}`,
+              }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Space size={6}>
+                  <UserAddOutlined aria-hidden="true" style={{ color: token.colorPrimary }} />
+                  <Text strong style={{ fontSize: 13 }}>
+                    {editingStaff
+                      ? `Đang chỉnh quyền của: ${editingStaff.fullName}`
+                      : 'Cấp quyền nhanh cho nhân sự hỗ trợ trong sự kiện này'}
+                  </Text>
+                </Space>
+                {editingStaff ? (
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<CloseOutlined aria-hidden="true" />}
+                    onClick={resetStaffEditor}
+                  >
+                    Hủy sửa
+                  </Button>
+                ) : null}
+              </div>
+
+              {/* Step 1: Search & Pick User (preserves #event-perm-user-search + candidate button for E2E) */}
+              {!editingStaff ? (
+                <div className="space-y-2">
+                  <Input
+                    id="event-perm-user-search"
+                    allowClear
+                    value={lookupQuery}
+                    onChange={(e) => setLookupQuery(e.target.value)}
+                    prefix={<SearchOutlined aria-hidden="true" style={{ opacity: 0.45 }} />}
+                    placeholder="Tìm tài khoản theo Tên, MSSV hoặc Email DNU..."
+                  />
+
+                  {selectedStaffUser ? (
+                    <div
+                      className="flex items-center justify-between gap-2 rounded-lg px-3 py-2"
+                      style={{
+                        border: `1px solid ${token.colorPrimaryBorder}`,
+                        background: token.colorPrimaryBg,
+                      }}
+                    >
+                      <div>
+                        <Text strong style={{ fontSize: 13 }}>
+                          {selectedStaffUser.fullName}{' '}
+                          {selectedStaffUser.studentCode ? `(${selectedStaffUser.studentCode})` : ''}
+                        </Text>
+                        <Text type="secondary" style={{ display: 'block', fontSize: 11.5 }}>
+                          {selectedStaffUser.email} · {getRoleDisplayLabel(selectedStaffUser.role)}
+                        </Text>
+                      </div>
+                      <Button
+                        type="text"
+                        size="small"
+                        aria-label="Đổi người khác"
+                        icon={<CloseOutlined aria-hidden="true" />}
+                        onClick={() => setSelectedStaffUser(null)}
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      className="max-h-40 overflow-y-auto rounded-lg"
+                      style={{
+                        background: token.colorBgContainer,
+                        border: `1px solid ${token.colorBorderSecondary}`,
+                      }}
+                    >
+                      <List<PermissionUserLookupItem>
+                        size="small"
+                        loading={searchingUsers}
+                        dataSource={lookupResults}
+                        locale={{
+                          emptyText: (
+                            <Empty
+                              image={Empty.PRESENTED_IMAGE_SIMPLE}
+                              description="Không tìm thấy tài khoản phù hợp"
+                              style={{ marginBlock: 8 }}
+                            />
+                          ),
+                        }}
+                        renderItem={(u) => (
+                          <List.Item key={u.id} style={{ padding: 0 }}>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedStaffUser(u)}
+                              className="flex w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-3 py-2 text-left text-xs transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.04]"
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate font-semibold" style={{ color: token.colorText }}>
+                                  {u.fullName}
+                                  {u.studentCode ? ` (${u.studentCode})` : ''}
+                                </div>
+                                <div className="truncate text-[11px]" style={{ color: token.colorTextSecondary }}>
+                                  {u.email}
+                                </div>
+                              </div>
+                              <Tag bordered={false} style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                                {getRoleDisplayLabel(u.role)}
+                              </Tag>
+                            </button>
+                          </List.Item>
+                        )}
+                      />
+                    </div>
+                  )}
+                </div>
+              ) : null}
+
+              {/* Step 2: 1-Click Presets + Role Label */}
+              <Row gutter={[12, 12]} align="bottom">
+                <Col xs={24} md={14}>
+                  <Text
+                    type="secondary"
+                    style={{ display: 'block', marginBottom: 6, fontSize: 12 }}
+                  >
+                    Chọn nhanh gói quyền mẫu (1 chạm)
+                  </Text>
+                  <Space size={6} wrap>
+                    {PERMISSION_PRESETS.map((preset) => (
+                      <Button
+                        key={preset.id}
+                        size="small"
+                        onClick={() => applyPreset(preset)}
+                      >
+                        {preset.name}
+                      </Button>
+                    ))}
+                  </Space>
+                </Col>
+
+                <Col xs={24} md={10}>
+                  <label
+                    htmlFor="event-perm-role-label"
+                    style={{
+                      display: 'block',
+                      marginBottom: 4,
+                      fontSize: 12,
+                      color: token.colorTextSecondary,
+                    }}
+                  >
+                    Nhãn nhiệm vụ tại sự kiện *
+                  </label>
+                  <Input
+                    id="event-perm-role-label"
+                    required
+                    maxLength={80}
+                    size="small"
+                    value={staffRoleLabel}
+                    onChange={(e) => setStaffRoleLabel(e.target.value)}
+                    placeholder="VD: Lễ tân Đón VIP"
+                  />
+                </Col>
+              </Row>
+
+              {/* Step 3: Granular Checkboxes with Anti-Privilege Escalation */}
+              <div className="space-y-2">
+                <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                  Quyền chi tiết trên sự kiện này
+                </Text>
+                <Space size={[12, 8]} wrap>
+                  {EVENT_PERMISSION_META.map((perm) => {
+                    const locked = !allowedCeiling.has(perm.key);
+                    const checked = staffPerms.includes(perm.key);
+                    return (
+                      <Tooltip
+                        key={perm.key}
+                        title={
+                          locked
+                            ? 'Bạn không có quyền này trên sự kiện nên không thể ủy quyền lại.'
+                            : perm.description
+                        }
+                      >
+                        <Checkbox
+                          checked={checked}
+                          disabled={locked}
+                          onChange={(e) => toggleStaffFlag(perm.key, e.target.checked)}
+                        >
+                          <Space size={4}>
+                            {locked ? <LockOutlined aria-hidden="true" style={{ fontSize: 11 }} /> : null}
+                            <span className="text-xs font-medium">{perm.shortLabel}</span>
+                          </Space>
+                        </Checkbox>
+                      </Tooltip>
+                    );
+                  })}
+                </Space>
+              </div>
+
+              <div className="flex justify-end">
+                <Button
+                  type="primary"
+                  htmlType="submit"
+                  loading={savingStaff}
+                  disabled={!selectedStaffUser || staffPerms.length === 0}
+                >
+                  {editingStaff ? 'Lưu thay đổi quyền' : 'Cấp quyền cho nhân sự'}
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <Alert
+              type="warning"
+              showIcon
+              message="Phòng CTSV đang khóa quyền Phân quyền nhân sự của bạn trên sự kiện này. Bạn chỉ có thể xem ma trận hiện tại."
+            />
+          )}
+
+          {/* IAM Permission Matrix Table */}
+          <Table<EventStaffPermissionItem>
+            rowKey="userId"
+            columns={matrixColumns}
+            dataSource={overview.staffAssignments}
+            pagination={false}
+            scroll={{ x: 960 }}
+            size="small"
+            bordered
+            locale={{
+              emptyText: (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="Chưa có nhân sự hỗ trợ nào được phân quyền riêng trên sự kiện này."
+                />
+              ),
+            }}
+          />
+        </div>
+      </Card>
     </div>
   );
 }

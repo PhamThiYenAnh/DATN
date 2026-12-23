@@ -1,31 +1,49 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft,
-  Building2,
-  Calendar,
-  CalendarPlus,
-  ChevronDown,
-  Crosshair,
-  Crown,
-  ExternalLink,
-  MapPin,
-  QrCode,
-  ScanLine,
-  ShieldAlert,
-  Trash2,
-  UserCheck,
-  Users,
-} from 'lucide-react';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { ConfirmModal } from '@/components/ui/ConfirmModal';
+  AimOutlined,
+  ArrowLeftOutlined,
+  BankOutlined,
+  CalendarOutlined,
+  ControlOutlined,
+  CrownOutlined,
+  DeleteOutlined,
+  DownloadOutlined,
+  DownOutlined,
+  EnvironmentOutlined,
+  ExportOutlined,
+  FileTextOutlined,
+  QrcodeOutlined,
+  ScanOutlined,
+} from '@ant-design/icons';
+import {
+  Affix,
+  Alert,
+  Button,
+  Card,
+  Col,
+  Descriptions,
+  Divider,
+  Dropdown,
+  Grid,
+  Popconfirm,
+  Progress,
+  Result,
+  Row,
+  Skeleton,
+  Space,
+  Statistic,
+  Tabs,
+  Tag,
+  Typography,
+  theme,
+} from 'antd';
+import type { DescriptionsProps, MenuProps, TabsProps } from 'antd';
 import { EventCover } from '@/components/ui/EventCover';
 import { EventLocationMap, StudentMapPosition } from '@/components/ui/EventLocationMap';
-import { Skeleton } from '@/components/ui/Skeleton';
+import { hasEventPermission } from '@/features/event-permissions/types';
 import { eventsApi } from '@/features/events/api';
-import { EventDetail } from '@/features/events/types';
+import { EventDetail, EventStatus } from '@/features/events/types';
 import { registrationsApi } from '@/features/registrations/api';
 import { TicketQrModal } from '@/features/registrations/components/TicketQrModal';
 import { useAuthStore } from '@/store/authStore';
@@ -34,39 +52,31 @@ import { buildGoogleCalendarUrl, downloadEventIcs } from '@/utils/calendarExport
 import { formatDateTime } from '@/utils/formatDate';
 import { getRegistrationStatusLabel } from '@/utils/labels';
 
+const { Title, Text, Paragraph } = Typography;
+
+const EVENT_STATUS_META: Record<EventStatus, { label: string; color: string }> = {
+  Draft: { label: 'Bản nháp', color: 'default' },
+  Pending: { label: 'Chờ phê duyệt', color: 'warning' },
+  Approved: { label: 'Đang mở công bố', color: 'success' },
+  Rejected: { label: 'Bị từ chối', color: 'error' },
+  Cancelled: { label: 'Đã hủy', color: 'error' },
+  Completed: { label: 'Đã kết thúc', color: 'blue' },
+};
+
 export function EventDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const location = useLocation();
+  const { token } = theme.useToken();
+  const screens = Grid.useBreakpoint();
   const user = useAuthStore((s) => s.user);
 
   const [event, setEvent] = useState<EventDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [ticketModalOpen, setTicketModalOpen] = useState(false);
-  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
-  const [calendarMenuOpen, setCalendarMenuOpen] = useState(false);
-  const calendarMenuRef = useRef<HTMLDivElement>(null);
   const [realStudentPos, setRealStudentPos] = useState<StudentMapPosition | null>(null);
   const [locatingStudent, setLocatingStudent] = useState(false);
-
-  useEffect(() => {
-    if (!calendarMenuOpen) return;
-    function handleOutside(e: MouseEvent) {
-      if (calendarMenuRef.current && !calendarMenuRef.current.contains(e.target as Node)) {
-        setCalendarMenuOpen(false);
-      }
-    }
-    function handleEsc(e: KeyboardEvent) {
-      if (e.key === 'Escape') setCalendarMenuOpen(false);
-    }
-    document.addEventListener('mousedown', handleOutside);
-    window.addEventListener('keydown', handleEsc);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      window.removeEventListener('keydown', handleEsc);
-    };
-  }, [calendarMenuOpen]);
 
   const loadDetail = useCallback(async () => {
     if (!id) return;
@@ -137,7 +147,6 @@ export function EventDetailPage() {
     try {
       await registrationsApi.cancel(event.id);
       toast.success('Đã hủy đăng ký sự kiện.');
-      setCancelConfirmOpen(false);
       await loadDetail();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Hủy đăng ký thất bại.');
@@ -146,342 +155,549 @@ export function EventDetailPage() {
     }
   }
 
+  const calendarMenuItems: MenuProps['items'] = useMemo(() => {
+    if (!event) return [];
+    const calPayload = {
+      id: event.id,
+      title: event.title,
+      description: event.description,
+      location: event.locationName,
+      startTime: event.startTime,
+      endTime: event.endTime,
+    };
+    return [
+      {
+        key: 'ics',
+        icon: <DownloadOutlined aria-hidden="true" />,
+        label: 'Tải tệp lịch (.ics)',
+        onClick: () => downloadEventIcs(calPayload),
+      },
+      {
+        key: 'google',
+        icon: <ExportOutlined aria-hidden="true" />,
+        label: (
+          <a
+            href={buildGoogleCalendarUrl(calPayload)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Thêm vào Google Calendar
+          </a>
+        ),
+      },
+    ];
+  }, [event]);
+
   if (loading) {
     return (
-      <Card className="overflow-hidden p-0">
-        <Skeleton className="aspect-[21/9] w-full rounded-none" />
-        <div className="space-y-4 p-6">
-          <div className="flex gap-2">
-            <Skeleton className="h-6 w-24 rounded-full" />
-            <Skeleton className="h-6 w-32 rounded-full" />
-            <Skeleton className="h-6 w-40 rounded-full" />
-          </div>
-          <Skeleton className="h-8 w-3/4" />
-          <Skeleton className="h-20 w-full" />
-          <Skeleton className="h-64 w-full rounded-xl" />
-        </div>
-      </Card>
+      <Row gutter={[24, 24]}>
+        <Col xs={24} lg={16}>
+          <Card>
+            <Skeleton.Image active style={{ width: '100%', height: 240, marginBottom: 16 }} />
+            <Skeleton active paragraph={{ rows: 6 }} />
+          </Card>
+        </Col>
+        <Col xs={24} lg={8}>
+          <Card>
+            <Skeleton active paragraph={{ rows: 5 }} />
+          </Card>
+        </Col>
+      </Row>
     );
   }
 
   if (!event) {
-    return <Card className="text-sm text-rose-600 dark:text-rose-400">Không tìm thấy sự kiện.</Card>;
+    return (
+      <Card>
+        <Result
+          status="404"
+          title="Không tìm thấy sự kiện"
+          subTitle="Sự kiện này không tồn tại hoặc đã bị gỡ bỏ khỏi hệ thống."
+          extra={
+            <Button type="primary" onClick={() => navigate('/events')}>
+              Quay lại Cổng sự kiện
+            </Button>
+          }
+        />
+      </Card>
+    );
   }
 
   const isFull = event.availableSlots <= 0;
-  const fillPercent = Math.min(100, Math.round((event.registeredCount / Math.max(1, event.maxCapacity)) * 100));
+  const fillPercent = Math.min(
+    100,
+    Math.round((event.registeredCount / Math.max(1, event.maxCapacity)) * 100)
+  );
   const myStatus = event.currentUserRegistrationStatus;
   const isRegisteredActive = myStatus === 'Confirmed' || myStatus === 'Waitlisted';
   const hasGpsCoords = event.latitude != null && event.longitude != null;
+
   const isStaff = user?.role === 'Admin' || user?.role === 'EventManager';
   const staffPrefix = user?.role === 'Admin' ? '/admin' : '/manager';
-  const canProjectLiveQr = event.status === 'Approved' || event.status === 'Completed';
+  const myPerms = event.myEffectivePermissions ?? [];
+  const canProjectLiveQr =
+    (event.status === 'Approved' || event.status === 'Completed') &&
+    (isStaff || hasEventPermission(myPerms, 'ProjectLiveQr'));
+  const canOpenManageHub =
+    isStaff ||
+    hasEventPermission(myPerms, 'ManageRegistrationsAndAppeals') ||
+    hasEventPermission(myPerms, 'ManageVip') ||
+    hasEventPermission(myPerms, 'ManagePermissions');
+  const canOperateScanner =
+    user?.role === 'TicketScanner' ||
+    isStaff ||
+    hasEventPermission(myPerms, 'OperateScanner');
 
-  return (
-    <div className="space-y-6">
-      <Card className="overflow-hidden p-0">
-        <div className="aspect-[21/9] max-h-80 w-full bg-[#EFEAE4] dark:bg-[#211E1B]">
-          <EventCover
-            posterUrl={event.posterUrl}
-            title={event.title}
-            drlCategoryName={event.drlCategoryName}
-            facultyName={event.facultyName}
-            size="hero"
-            priority
+  const liveQrPath = isStaff
+    ? `${staffPrefix}/events/${event.id}/live-qr`
+    : `/scoped-events/${event.id}/live-qr`;
+  const managePath = isStaff
+    ? `${staffPrefix}/events/${event.id}/registrations`
+    : `/scoped-events/${event.id}/manage`;
+  const scannerPath =
+    user?.role === 'TicketScanner'
+      ? `/scanner?eventId=${event.id}`
+      : isStaff
+        ? `${staffPrefix}/scan-ticket?eventId=${event.id}`
+        : `/scoped-events/scan-ticket?eventId=${event.id}`;
+
+  const statusMeta = EVENT_STATUS_META[event.status];
+
+  const detailDescriptions: DescriptionsProps['items'] = [
+    {
+      key: 'time',
+      label: 'Thời gian tổ chức',
+      span: 2,
+      children: (
+        <span className="tabular-nums font-medium">
+          {formatDateTime(event.startTime)} — {formatDateTime(event.endTime)}
+        </span>
+      ),
+    },
+    {
+      key: 'deadline',
+      label: 'Hạn đăng ký',
+      children: <span className="tabular-nums">{formatDateTime(event.registrationDeadline)}</span>,
+    },
+    {
+      key: 'checkinRule',
+      label: 'Quy định điểm danh',
+      children: event.requireCheckOut ? (
+        <Tag color="warning" bordered={false} style={{ marginInlineEnd: 0 }}>
+          Điểm danh 2 lượt (Vào &amp; Ra)
+        </Tag>
+      ) : (
+        <Tag color="success" bordered={false} style={{ marginInlineEnd: 0 }}>
+          Điểm danh 1 lượt (Vào)
+        </Tag>
+      ),
+    },
+    {
+      key: 'location',
+      label: 'Địa điểm tổ chức',
+      span: 2,
+      children: (
+        <span>
+          <Text strong>{event.locationName}</Text>{' '}
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            (bán kính GPS: {event.checkInRadiusMeters}m)
+          </Text>
+        </span>
+      ),
+    },
+    {
+      key: 'faculty',
+      label: 'Khoa / Đơn vị chủ trì',
+      children: (
+        <Link to={`/faculties/${event.facultyId}`} className="inline-flex items-center gap-1 font-medium">
+          <BankOutlined aria-hidden="true" />
+          <span>{event.facultyName}</span>
+        </Link>
+      ),
+    },
+    {
+      key: 'manager',
+      label: 'Chủ nhiệm sự kiện',
+      children: <Text strong>{event.managerName}</Text>,
+    },
+    ...(event.vipCapacity && event.vipCapacity > 0
+      ? [
+          {
+            key: 'vipCapacity',
+            label: 'Quỹ ghế Đại biểu VIP',
+            span: 2,
+            children: (
+              <Tag color="gold" bordered={false} icon={<CrownOutlined aria-hidden="true" />}>
+                {event.vipOccupiedCount ?? 0} / {event.vipCapacity} ghế VIP đã phân bổ
+              </Tag>
+            ),
+          },
+        ]
+      : []),
+    ...(isStaff && event.assignedScanners && event.assignedScanners.length > 0
+      ? [
+          {
+            key: 'scanners',
+            label: `Tổ Soát vé (${event.assignedScanners.length})`,
+            span: 2,
+            children: (
+              <Space size={[6, 6]} wrap>
+                {event.assignedScanners.map((sc) => (
+                  <Tag key={sc.userId} bordered={false} style={{ marginInlineEnd: 0 }}>
+                    {sc.fullName}
+                    {sc.staffCode ? ` (${sc.staffCode})` : ''}
+                  </Tag>
+                ))}
+              </Space>
+            ),
+          },
+        ]
+      : []),
+  ];
+
+  const contentTabs: TabsProps['items'] = [
+    {
+      key: 'content',
+      label: (
+        <Space size={6}>
+          <FileTextOutlined aria-hidden="true" />
+          <span>Nội dung &amp; Yêu cầu tham dự</span>
+        </Space>
+      ),
+      children: (
+        <div className="space-y-4 pt-1">
+          <Paragraph
+            style={{
+              whiteSpace: 'pre-line',
+              marginBottom: 0,
+              lineHeight: 1.7,
+              color: token.colorText,
+            }}
+          >
+            {event.description}
+          </Paragraph>
+
+          <Alert
+            type="info"
+            showIcon
+            message="Quy định tích lũy Điểm rèn luyện & Điểm danh"
+            description={`Sinh viên tham dự hoàn chỉnh sự kiện sẽ được cộng +${event.drlPoints} điểm rèn luyện thuộc nhóm tiêu chí "${event.drlCategoryName}". ${
+              event.requireCheckOut
+                ? 'Sự kiện yêu cầu điểm danh cả lượt vào và lượt ra cuối giờ.'
+                : 'Sự kiện yêu cầu xác thực điểm danh qua Người Soát Vé tại cổng hoặc quét mã QR động 30 giây tại hội trường.'
+            }`}
           />
         </div>
-
-        <div className="space-y-5 p-6">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="brand">+{event.drlPoints} điểm RL</Badge>
-            <Badge tone="neutral">{event.drlCategoryName}</Badge>
-            <Link
-              to={`/faculties/${event.facultyId}`}
-              className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 dark:bg-brand-500/20 dark:text-brand-300 dark:hover:bg-brand-500/30"
+      ),
+    },
+    {
+      key: 'map',
+      label: (
+        <Space size={6}>
+          <EnvironmentOutlined aria-hidden="true" />
+          <span>Bản đồ GPS &amp; Bán kính điểm danh</span>
+        </Space>
+      ),
+      children: hasGpsCoords ? (
+        <div className="space-y-3 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Text type="secondary" style={{ fontSize: 12.5 }}>
+              Sinh viên cần ở trong bán kính <strong>{event.checkInRadiusMeters}m</strong> quanh vị trí
+              hội trường để tự quét mã QR động hợp lệ.
+            </Text>
+            <Button
+              size="small"
+              icon={<AimOutlined aria-hidden="true" />}
+              loading={locatingStudent}
+              onClick={handleLocateMeOnMap}
             >
-              <Building2 className="h-3 w-3" />
-              {event.facultyName}
-            </Link>
-            {event.requireCheckOut && <Badge tone="warning">Điểm danh 2 lượt</Badge>}
-            {myStatus && (
-              <Badge tone={myStatus === 'Confirmed' || myStatus === 'Attended' ? 'success' : 'warning'}>
-                Trạng thái của bạn: {getRegistrationStatusLabel(myStatus)}
-              </Badge>
-            )}
-            {event.currentUserTicketTier === 'Vip' && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-500 to-[#F36F21] px-2.5 py-0.5 text-xs font-extrabold text-white shadow-sm">
-                <Crown className="h-3 w-3 fill-amber-200" aria-hidden="true" />
-                ★ VÉ VIP{event.currentUserSeatLabel ? ` · ${event.currentUserSeatLabel}` : ''}
-              </span>
-            )}
+              {realStudentPos ? 'Cập nhật vị trí của tôi' : 'Đối chiếu vị trí của tôi'}
+            </Button>
           </div>
+          <EventLocationMap
+            latitude={event.latitude}
+            longitude={event.longitude}
+            radiusMeters={event.checkInRadiusMeters}
+            locationName={event.locationName}
+            editable={false}
+            studentPosition={realStudentPos}
+            heightClass="h-72"
+          />
+        </div>
+      ) : (
+        <Alert
+          type="warning"
+          showIcon
+          message="Sự kiện chưa gắn tọa độ GPS cụ thể"
+          description={`Địa điểm tổ chức: ${event.locationName}. Vui lòng xuất trình vé QR cá nhân cho Người Soát Vé tại cổng hội trường.`}
+        />
+      ),
+    },
+  ];
 
-          <h1 className="text-2xl font-bold text-[#181512] dark:text-white">{event.title}</h1>
-          <p className="whitespace-pre-line text-sm leading-relaxed text-[#5C534D] dark:text-[#C7BEB6]">
-            {event.description}
-          </p>
-
-          <div className="grid grid-cols-1 gap-3 rounded-xl bg-[#F7F4F0] p-4 text-sm dark:bg-[#211E1B] sm:grid-cols-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[#3F3832] dark:text-[#E4DDD7] sm:col-span-2">
-              <div className="flex items-center gap-2">
-                <Calendar className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" aria-hidden="true" />
-                <span>
-                  {formatDateTime(event.startTime)} — {formatDateTime(event.endTime)}
-                </span>
-              </div>
-
-              {/* Compact "Lưu vào lịch ▾" dropdown right beside the schedule info */}
-              <div ref={calendarMenuRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() => setCalendarMenuOpen((prev) => !prev)}
-                  aria-expanded={calendarMenuOpen}
-                  aria-haspopup="menu"
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E2DAD1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#3F3832] transition-colors hover:border-[#F36F21]/50 hover:text-[#E05A10] dark:border-[#38322D] dark:bg-[#1B1917] dark:text-[#E4DDD7] dark:hover:border-[#F36F21]/40 dark:hover:text-[#FF944D]"
-                >
-                  <CalendarPlus className="h-3.5 w-3.5 text-[#F36F21]" aria-hidden="true" />
-                  <span>Lưu vào lịch</span>
-                  <ChevronDown className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
-                </button>
-
-                {calendarMenuOpen && (
-                  <div
-                    role="menu"
-                    className="absolute right-0 top-9 z-30 w-52 rounded-2xl border border-[#EFEAE4] bg-white p-1.5 shadow-xl dark:border-[#2B2623] dark:bg-[#1B1917]"
-                  >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setCalendarMenuOpen(false);
-                        downloadEventIcs({
-                          id: event.id,
-                          title: event.title,
-                          description: event.description,
-                          location: event.locationName,
-                          startTime: event.startTime,
-                          endTime: event.endTime,
-                        });
-                      }}
-                      className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#3F3832] transition-colors hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C] dark:hover:text-[#FAF6F3]"
-                    >
-                      <CalendarPlus className="h-3.5 w-3.5 text-[#F36F21]" aria-hidden="true" />
-                      Tải tệp lịch (.ics)
-                    </button>
-                    <a
-                      href={buildGoogleCalendarUrl({
-                        id: event.id,
-                        title: event.title,
-                        description: event.description,
-                        location: event.locationName,
-                        startTime: event.startTime,
-                        endTime: event.endTime,
-                      })}
-                      target="_blank"
-                      rel="noreferrer"
-                      role="menuitem"
-                      onClick={() => setCalendarMenuOpen(false)}
-                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#3F3832] transition-colors hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C] dark:hover:text-[#FAF6F3]"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5 text-[#F36F21]" aria-hidden="true" />
-                      Thêm vào Google Calendar
-                    </a>
-                  </div>
-                )}
-              </div>
-            </div>
-            <div className="flex items-center gap-2 text-[#3F3832] dark:text-[#E4DDD7]">
-              <MapPin className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" aria-hidden="true" />
-              <span>
-                {event.locationName} (bán kính GPS: {event.checkInRadiusMeters}m)
-              </span>
-            </div>
-            <div className="flex items-center gap-2 text-[#3F3832] dark:text-[#E4DDD7]">
-              <Users className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" aria-hidden="true" />
-              <span>
-                Đã đăng ký: <strong>{event.registeredCount}/{event.maxCapacity}</strong>{' '}
-                ({isFull ? 'Đã đầy' : `Còn ${event.availableSlots} chỗ`})
-              </span>
-            </div>
-            <div className="flex items-center gap-2 text-[#3F3832] dark:text-[#E4DDD7]">
-              <UserCheck className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" aria-hidden="true" />
-              <span>
-                Chủ nhiệm Sự kiện: <strong>{event.managerName}</strong>
-              </span>
-            </div>
-            <div className="flex items-center gap-2 text-[#3F3832] dark:text-[#E4DDD7]">
-              <ShieldAlert className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" aria-hidden="true" />
-              <span>Hạn đăng ký: {formatDateTime(event.registrationDeadline)}</span>
-            </div>
-          </div>
-
-          {/* Assigned Ticket Scanners Info for Admin & EventManager */}
-          {isStaff && event.assignedScanners && event.assignedScanners.length > 0 && (
-            <div className="rounded-xl border border-[#EFEAE4] bg-[#FAF7F4] p-3.5 dark:border-[#2B2623] dark:bg-[#211E1B]/70">
-              <p className="mb-2 flex items-center gap-1.5 text-xs font-bold text-[#3F3832] dark:text-[#E4DDD7]">
-                <ScanLine className="h-3.5 w-3.5 text-[#F36F21]" />
-                Tổ Người Soát Vé được phân công ({event.assignedScanners.length}):
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {event.assignedScanners.map((sc) => (
-                  <Badge key={sc.userId} tone="neutral">
-                    {sc.fullName} {sc.staffCode ? `(${sc.staffCode})` : ''}
-                  </Badge>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#F3EFEA] dark:bg-[#211E1B]">
-            <div
-              className={`h-full rounded-full transition-all ${isFull ? 'bg-amber-500' : 'bg-brand-600 dark:bg-brand-500'}`}
-              style={{ width: `${fillPercent}%` }}
+  const actionCard = (
+    <Card>
+      <div className="space-y-4">
+        {/* Capacity Statistics */}
+        <Row gutter={12}>
+          <Col span={12}>
+            <Statistic
+              title="Đã đăng ký"
+              value={event.registeredCount}
+              suffix={`/ ${event.maxCapacity}`}
+              valueStyle={{ fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
             />
-          </div>
+          </Col>
+          <Col span={12}>
+            <Statistic
+              title="Chỗ còn trống"
+              value={Math.max(0, event.availableSlots)}
+              valueStyle={{
+                fontSize: 22,
+                fontWeight: 700,
+                color: isFull ? token.colorWarning : token.colorSuccess,
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            />
+          </Col>
+        </Row>
 
-          {/* Interactive GPS Location & Valid Check-In Radius Map */}
-          {hasGpsCoords && (
-            <div className="space-y-3 rounded-2xl border border-[#EFEAE4] bg-[#FAF7F4] p-4 dark:border-[#2B2623] dark:bg-[#211E1B]/60">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-bold text-[#181512] dark:text-white">
-                    Bản đồ Vị trí & Vòng tròn Bán kính Điểm danh GPS
-                  </h2>
-                  <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">
-                    Sinh viên cần có mặt bên trong vùng tròn màu cam để quét mã QR động hợp lệ.
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={locatingStudent}
-                  onClick={handleLocateMeOnMap}
-                >
-                  <Crosshair className="h-3.5 w-3.5" />
-                  {locatingStudent
-                    ? 'Đang định vị...'
-                    : realStudentPos
-                      ? 'Cập nhật vị trí của tôi'
-                      : 'Đối chiếu vị trí của tôi'}
-                </Button>
-              </div>
+        <Progress
+          percent={fillPercent}
+          size="small"
+          strokeColor={isFull ? token.colorWarning : token.colorPrimary}
+        />
 
-              <EventLocationMap
-                latitude={event.latitude}
-                longitude={event.longitude}
-                radiusMeters={event.checkInRadiusMeters}
-                locationName={event.locationName}
-                editable={false}
-                studentPosition={realStudentPos}
-                heightClass="h-72"
-              />
-            </div>
-          )}
+        {/* Current User Registration Status */}
+        {myStatus ? (
+          <Alert
+            type={myStatus === 'Confirmed' || myStatus === 'Attended' ? 'success' : 'warning'}
+            showIcon
+            message={`Trạng thái của bạn: ${getRegistrationStatusLabel(myStatus)}`}
+            description={
+              event.currentUserTicketTier === 'Vip'
+                ? `Hạng vé: ★ VÉ VIP${event.currentUserSeatLabel ? ` · Ghế ${event.currentUserSeatLabel}` : ''}`
+                : undefined
+            }
+          />
+        ) : null}
 
-          {/* Unified Student Primary Action Bar */}
-          {(!user || user.role === 'Student') && event.status === 'Approved' && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EFEAE4] pt-4 dark:border-[#2B2623]">
-              <div className="flex flex-wrap items-center gap-2.5">
-                {!myStatus && (
-                  <Button onClick={() => void handleRegister()} disabled={submitting} size="lg">
-                    {submitting
-                      ? 'Đang xử lý...'
-                      : isFull
-                        ? 'Vào danh sách chờ'
-                        : `Đăng ký tham gia (+${event.drlPoints} ĐRL)`}
-                  </Button>
-                )}
-
-                {myStatus === 'Confirmed' && event.currentUserTicketCode && (
-                  <>
-                    <Button onClick={() => setTicketModalOpen(true)} size="lg">
-                      <QrCode className="h-4 w-4" aria-hidden="true" />
-                      Xem vé QR
-                    </Button>
-                    <Link to={`/student/checkin?eventId=${event.id}`}>
-                      <Button variant="outline" size="lg">
-                        <ScanLine className="h-4 w-4 text-[#F36F21]" aria-hidden="true" />
-                        Quét QR màn chiếu
-                      </Button>
-                    </Link>
-                  </>
-                )}
-
-                {isRegisteredActive && (
-                  <Button
-                    variant="outline"
-                    onClick={() => setCancelConfirmOpen(true)}
-                    disabled={submitting}
-                    size="lg"
-                    className="border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:border-rose-500/40 dark:text-rose-400 dark:hover:bg-rose-950/40"
-                  >
-                    <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    Hủy đăng ký
-                  </Button>
-                )}
-              </div>
-
-              <Button variant="outline" size="lg" onClick={() => navigate('/events')}>
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                Quay lại
+        {/* Student Actions */}
+        {(!user || user.role === 'Student') && event.status === 'Approved' ? (
+          <Space direction="vertical" size={10} style={{ width: '100%' }}>
+            {!myStatus ? (
+              <Button
+                type="primary"
+                size="large"
+                block
+                loading={submitting}
+                onClick={() => void handleRegister()}
+              >
+                {isFull
+                  ? 'Vào danh sách chờ (Waitlist)'
+                  : `Đăng ký tham gia (+${event.drlPoints} ĐRL)`}
               </Button>
-            </div>
-          )}
+            ) : null}
 
-          {/* Role-Specific Action Bar for Admin, EventManager, and TicketScanner */}
-          {user && user.role !== 'Student' && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EFEAE4] pt-4 dark:border-[#2B2623]">
-              <div className="flex flex-wrap items-center gap-2.5">
-                {isStaff && canProjectLiveQr && (
-                  <Link to={`${staffPrefix}/events/${event.id}/live-qr`}>
-                    <Button size="lg">
-                      <QrCode className="h-4 w-4" aria-hidden="true" />
+            {myStatus === 'Confirmed' && event.currentUserTicketCode ? (
+              <>
+                <Button
+                  type="primary"
+                  size="large"
+                  block
+                  icon={<QrcodeOutlined aria-hidden="true" />}
+                  onClick={() => setTicketModalOpen(true)}
+                >
+                  Xem vé QR
+                </Button>
+                <Link to={`/student/checkin?eventId=${event.id}`} className="block">
+                  <Button size="large" block icon={<ScanOutlined aria-hidden="true" />}>
+                    Quét QR màn chiếu
+                  </Button>
+                </Link>
+              </>
+            ) : null}
+
+            <Dropdown menu={{ items: calendarMenuItems }} trigger={['click']}>
+              <Button block icon={<CalendarOutlined aria-hidden="true" />}>
+                <Space size={6}>
+                  <span>Lưu vào lịch</span>
+                  <DownOutlined aria-hidden="true" style={{ fontSize: 11 }} />
+                </Space>
+              </Button>
+            </Dropdown>
+
+            {isRegisteredActive ? (
+              <Popconfirm
+                title="Xác nhận hủy đăng ký vé?"
+                description="Suất trống sẽ được tự động nhường cho sinh viên tiếp theo trong danh sách chờ."
+                okText="Xác nhận hủy vé"
+                cancelText="Giữ lại"
+                okButtonProps={{ danger: true, loading: submitting }}
+                onConfirm={() => void handleConfirmCancel()}
+              >
+                <Button
+                  danger
+                  block
+                  disabled={submitting}
+                  icon={<DeleteOutlined aria-hidden="true" />}
+                >
+                  Hủy đăng ký
+                </Button>
+              </Popconfirm>
+            ) : null}
+          </Space>
+        ) : null}
+
+        {/* Staff / Scoped Permission Actions */}
+        {user && (canProjectLiveQr || canOpenManageHub || canOperateScanner) ? (
+          <>
+            {user.role === 'Student' ? <Divider style={{ marginBlock: 8 }} /> : null}
+            <div className="space-y-2.5">
+              <Text type="secondary" strong style={{ fontSize: 12 }}>
+                Tác nghiệp Điều hành Sự kiện
+              </Text>
+              <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                {canProjectLiveQr ? (
+                  <Link to={liveQrPath} className="block">
+                    <Button
+                      type={user.role === 'Student' ? 'default' : 'primary'}
+                      size="large"
+                      block
+                      icon={<QrcodeOutlined aria-hidden="true" />}
+                    >
                       Chiếu QR Hội trường
                     </Button>
                   </Link>
-                )}
+                ) : null}
 
-                {isStaff && (
-                  <Link to={`${staffPrefix}/events/${event.id}/registrations`}>
-                    <Button variant="outline" size="lg">
-                      <Users className="h-4 w-4" aria-hidden="true" />
-                      Danh sách tham dự
+                {canOpenManageHub ? (
+                  <Link to={managePath} className="block">
+                    <Button block icon={<ControlOutlined aria-hidden="true" />}>
+                      Điều hành &amp; Danh sách tham dự
                     </Button>
                   </Link>
-                )}
+                ) : null}
 
-                {user.role === 'TicketScanner' && (
-                  <Link to={`/scanner?eventId=${event.id}`}>
-                    <Button size="lg">
-                      <ScanLine className="h-4 w-4" aria-hidden="true" />
-                      Mở Trạm Soát Vé cho sự kiện này
+                {canOperateScanner ? (
+                  <Link to={scannerPath} className="block">
+                    <Button block icon={<ScanOutlined aria-hidden="true" />}>
+                      Mở Trạm Soát Vé
                     </Button>
                   </Link>
-                )}
-              </div>
-
-              {isStaff ? (
-                <Link to={`${staffPrefix}/events`}>
-                  <Button variant="outline" size="lg">
-                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                    Quay lại Quản lý sự kiện
-                  </Button>
-                </Link>
-              ) : (
-                <Link to="/scanner/events">
-                  <Button variant="outline" size="lg">
-                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                    Quay lại Lịch trực
-                  </Button>
-                </Link>
-              )}
+                ) : null}
+              </Space>
             </div>
-          )}
-        </div>
-      </Card>
+          </>
+        ) : null}
 
-      {event.currentUserTicketCode && (
+        {user && user.role !== 'Student' ? (
+          <Dropdown menu={{ items: calendarMenuItems }} trigger={['click']}>
+            <Button block icon={<CalendarOutlined aria-hidden="true" />}>
+              <Space size={6}>
+                <span>Lưu lịch sự kiện</span>
+                <DownOutlined aria-hidden="true" style={{ fontSize: 11 }} />
+              </Space>
+            </Button>
+          </Dropdown>
+        ) : null}
+      </div>
+    </Card>
+  );
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <Button
+          type="text"
+          size="small"
+          icon={<ArrowLeftOutlined aria-hidden="true" />}
+          onClick={() => navigate(isStaff ? `${staffPrefix}/events` : '/events')}
+          style={{ paddingInline: 4 }}
+        >
+          {isStaff ? 'Quay lại Quản lý sự kiện' : 'Quay lại danh sách sự kiện'}
+        </Button>
+      </div>
+
+      <Row gutter={[24, 24]} align="top">
+        {/* Left Main Content Column */}
+        <Col xs={24} lg={16}>
+          <Space direction="vertical" size={16} style={{ width: '100%' }}>
+            <Card
+              styles={{ body: { padding: 20 } }}
+              cover={
+                <div
+                  className="aspect-video max-h-[340px] w-full overflow-hidden"
+                  style={{ background: token.colorBgLayout }}
+                >
+                  <EventCover
+                    posterUrl={event.posterUrl}
+                    title={event.title}
+                    drlCategoryName={event.drlCategoryName}
+                    facultyName={event.facultyName}
+                    size="hero"
+                    priority
+                  />
+                </div>
+              }
+            >
+              <div className="space-y-4">
+                <Space size={[6, 6]} wrap>
+                  <Tag color={statusMeta.color} bordered={false} style={{ marginInlineEnd: 0 }}>
+                    {statusMeta.label}
+                  </Tag>
+                  <Tag
+                    color="orange"
+                    bordered={false}
+                    style={{ marginInlineEnd: 0, fontWeight: 600 }}
+                  >
+                    +{event.drlPoints} điểm RL
+                  </Tag>
+                  <Tag bordered={false} style={{ marginInlineEnd: 0 }}>
+                    {event.drlCategoryName}
+                  </Tag>
+                  {event.semesterCode ? (
+                    <Tag color="blue" bordered={false} style={{ marginInlineEnd: 0 }}>
+                      HK {event.semesterCode}
+                    </Tag>
+                  ) : null}
+                  {event.currentUserTicketTier === 'Vip' ? (
+                    <Tag
+                      color="gold"
+                      icon={<CrownOutlined aria-hidden="true" />}
+                      style={{ marginInlineEnd: 0, fontWeight: 600 }}
+                    >
+                      ★ VÉ VIP{event.currentUserSeatLabel ? ` · ${event.currentUserSeatLabel}` : ''}
+                    </Tag>
+                  ) : null}
+                </Space>
+
+                <Title level={2} style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>
+                  {event.title}
+                </Title>
+
+                <Descriptions
+                  bordered
+                  size="small"
+                  column={{ xs: 1, sm: 2 }}
+                  items={detailDescriptions}
+                />
+              </div>
+            </Card>
+
+            <Card>
+              <Tabs defaultActiveKey="content" items={contentTabs} />
+            </Card>
+          </Space>
+        </Col>
+
+        {/* Right Sticky Action Column */}
+        <Col xs={24} lg={8}>
+          {screens.lg ? <Affix offsetTop={76}>{actionCard}</Affix> : actionCard}
+        </Col>
+      </Row>
+
+      {event.currentUserTicketCode ? (
         <TicketQrModal
           open={ticketModalOpen}
           onClose={() => setTicketModalOpen(false)}
@@ -494,22 +710,7 @@ export function EventDetailPage() {
           tier={event.currentUserTicketTier ?? 'Standard'}
           seatLabel={event.currentUserSeatLabel}
         />
-      )}
-
-      <ConfirmModal
-        open={cancelConfirmOpen}
-        title="Xác nhận hủy đăng ký vé"
-        description={
-          <>
-            Bạn có chắc chắn muốn hủy lượt đăng ký sự kiện <strong>{event.title}</strong>? Suất trống sẽ được tự động nhường cho sinh viên tiếp theo trong danh sách chờ.
-          </>
-        }
-        confirmLabel="Xác nhận hủy vé"
-        confirmVariant="danger"
-        loading={submitting}
-        onConfirm={handleConfirmCancel}
-        onClose={() => setCancelConfirmOpen(false)}
-      />
+      ) : null}
     </div>
   );
 }

@@ -1,111 +1,119 @@
-@tailwind base;
+@layer tailwind-base, antd;
+
+@layer tailwind-base {
+  @tailwind base;
+}
+
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  /* Layer 1: Primitive DNU Brand & Warm Neutral Tokens */
-  --dnu-orange-50: #fff5ee;
-  --dnu-orange-100: #fdece0;
-  --dnu-orange-200: #fad4b8;
-  --dnu-orange-300: #ffb07a;
-  --dnu-orange-400: #ff944d;
+  /* Layer 1: Primitive DNU Signature Orange & Enterprise Academic Neutral Tokens */
+  --dnu-orange-50: #fff4ec;
+  --dnu-orange-100: #ffe4d1;
+  --dnu-orange-200: #ffc7a3;
+  --dnu-orange-300: #ffa168;
+  --dnu-orange-400: #ff853d;
   --dnu-orange-500: #f36f21;
   --dnu-orange-600: #e05a10;
-  --dnu-orange-700: #b84308;
-  --dnu-orange-800: #93360c;
+  --dnu-orange-700: #d8530a;
+  --dnu-orange-800: #b84308;
   --dnu-orange-900: #782e0e;
 
-  --warm-ivory: #faf7f4;
-  --warm-white: #ffffff;
-  --warm-subtle: #f7f4f0;
-  --warm-hover: #f3eee8;
-  --warm-border: #efeae4;
-  --warm-border-strong: #e2dad1;
-  --warm-ink: #181512;
-  --warm-ink-secondary: #5c534d;
-  --warm-ink-muted: #7a7068;
+  --neutral-canvas: #f5f7fa;
+  --neutral-surface: #ffffff;
+  --neutral-subtle: #f8fafc;
+  --neutral-hover: #f1f5f9;
+  --neutral-border: #e5e7eb;
+  --neutral-border-secondary: #edf0f4;
+  --neutral-border-strong: #d1d5db;
+  --neutral-ink: #111827;
+  --neutral-ink-secondary: #4b5563;
+  --neutral-ink-muted: #6b7280;
 
-  /* Layer 2: Semantic Tokens (Light Mode) */
+  /* Layer 2: Semantic Tokens (Light Mode — Enterprise Academic) */
   --color-primary: var(--dnu-orange-500);
   --color-primary-hover: var(--dnu-orange-600);
-  --color-primary-text: var(--dnu-orange-600);
+  --color-primary-text: var(--dnu-orange-700);
+  --color-info: #0284c7;
+  --color-success: #16a34a;
+  --color-warning: #d97706;
+  --color-error: #dc2626;
 
-  --surface-canvas: var(--warm-ivory);
-  --surface-panel: var(--warm-white);
-  --surface-card: var(--warm-white);
-  --surface-card-hover: #fcfaf8;
-  --surface-subtle: var(--warm-subtle);
-  --surface-hover: var(--warm-hover);
+  --surface-canvas: var(--neutral-canvas);
+  --surface-panel: var(--neutral-surface);
+  --surface-card: var(--neutral-surface);
+  --surface-card-hover: var(--neutral-subtle);
+  --surface-subtle: var(--neutral-subtle);
+  --surface-hover: var(--neutral-hover);
 
-  --border-panel: var(--warm-border);
-  --border-card: var(--warm-border);
-  --border-input: var(--warm-border-strong);
+  --border-panel: var(--neutral-border);
+  --border-card: var(--neutral-border);
+  --border-input: var(--neutral-border-strong);
 
-  --text-primary: var(--warm-ink);
-  --text-secondary: var(--warm-ink-secondary);
-  --text-muted: var(--warm-ink-muted);
+  --text-primary: var(--neutral-ink);
+  --text-secondary: var(--neutral-ink-secondary);
+  --text-muted: var(--neutral-ink-muted);
 
-  /* Layer 3: Component Tokens */
-  --hero-bg-from: #fdece0;
-  --hero-bg-to: #fbe2d0;
-  --hero-title: #181512;
-  --hero-desc: #5c534d;
+  /* Layer 3: Component Tokens (Light Mode) */
+  --hero-bg-from: #ffffff;
+  --hero-bg-to: #f8fafc;
+  --hero-title: #111827;
+  --hero-desc: #4b5563;
 
-  --nav-active-bg: #fdeee3;
-  --nav-active-fg: #e05a10;
+  --nav-active-bg: #fff4ec;
+  --nav-active-fg: #d8530a;
 
-  --shadow-card: 0 1px 3px rgba(24, 20, 17, 0.04);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .dark {
-  /* Layer 2: Semantic Tokens (Warm Obsidian Dark Mode) */
+  /* Layer 2: Semantic Tokens (Dark Mode — Neutral Slate) */
   --color-primary: #f36f21;
   --color-primary-hover: #ff853d;
   --color-primary-text: #ff944d;
+  --color-info: #38bdf8;
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
+  --color-error: #ef4444;
 
-  --surface-canvas: #11100e;
-  --surface-panel: #161412;
-  --surface-card: #1b1917;
-  --surface-card-hover: #221f1c;
-  --surface-subtle: #211e1b;
-  --surface-hover: #272320;
+  --surface-canvas: #0f1115;
+  --surface-panel: #161920;
+  --surface-card: #161920;
+  --surface-card-hover: #1e222b;
+  --surface-subtle: #1e222b;
+  --surface-hover: #252a36;
 
-  --border-panel: #26221f;
-  --border-card: #2b2623;
-  --border-input: #38322d;
+  --border-panel: #282d37;
+  --border-card: #282d37;
+  --border-input: #363c4a;
 
-  --text-primary: #faf6f3;
-  --text-secondary: #c7beb6;
-  --text-muted: #9c9289;
+  --text-primary: #f3f4f6;
+  --text-secondary: #9ca3af;
+  --text-muted: #6b7280;
 
   /* Layer 3: Component Tokens (Dark Mode) */
-  --hero-bg-from: #231914;
-  --hero-bg-to: #2b1d15;
-  --hero-title: #faf6f3;
-  --hero-desc: #c7beb6;
+  --hero-bg-from: #161920;
+  --hero-bg-to: #1e222b;
+  --hero-title: #f3f4f6;
+  --hero-desc: #9ca3af;
 
   --nav-active-bg: rgba(243, 111, 33, 0.16);
   --nav-active-fg: #ff944d;
 
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.28);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32);
 }
 
-@layer base {
+@layer tailwind-base {
   html {
-    font-family: 'Be Vietnam Pro', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
     scroll-behavior: smooth;
   }
 
   body {
-    background-color: var(--surface-canvas);
-    color: var(--text-primary);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-  }
-
-  .dark body {
-    color-scheme: dark;
   }
 
   select.appearance-none {
@@ -114,11 +122,39 @@
     appearance: none;
     background-image: none;
   }
+}
 
-  *:focus-visible {
-    outline: 2px solid var(--dnu-orange-500);
-    outline-offset: 2px;
-  }
+/* Override legacy utility classes on <body> so the Enterprise neutral canvas always applies */
+body {
+  background-color: var(--surface-canvas) !important;
+  color: var(--text-primary) !important;
+}
+
+.dark body {
+  color-scheme: dark;
+}
+
+/* Crisp enterprise active indicator bar for Ant Design vertical sidebar menu */
+.dnu-portal-menu.ant-menu-inline .ant-menu-item-selected::after,
+.dnu-portal-menu.ant-menu-vertical .ant-menu-item-selected::after {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+.dnu-portal-menu .ant-menu-item {
+  font-weight: 500;
+}
+
+.dnu-portal-menu .ant-menu-item-selected {
+  font-weight: 600;
+}
+
+.dnu-portal-menu .ant-menu-item-group-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding-top: 12px;
+  padding-bottom: 6px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -132,7 +168,7 @@
   }
 }
 
-/* Editorial Hero Surface & Soft Horizontal Image Blend */
+/* Transitional hero surface classes kept for Plan 2-4 pages until fully migrated */
 .dnu-hero-surface {
   background: linear-gradient(125deg, var(--hero-bg-from) 0%, var(--hero-bg-to) 100%);
 }
@@ -157,8 +193,8 @@
 }
 
 .dark .leaflet-control-attribution {
-  background: rgba(22, 20, 18, 0.9) !important;
-  color: #c7beb6 !important;
+  background: rgba(22, 25, 32, 0.92) !important;
+  color: #9ca3af !important;
 }
 
 .dark .leaflet-control-attribution a {

@@ -1,12 +1,24 @@
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { LogIn, ShieldCheck, UserCircle2 } from 'lucide-react';
+import {
+  LoginOutlined,
+  LogoutOutlined,
+  SafetyCertificateOutlined,
+  UserOutlined,
+} from '@ant-design/icons';
+import { Button, Layout, Space, Typography, theme } from 'antd';
 import { DnuBrandMark } from '@/components/ui/DnuBrandMark';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { authApi } from '@/features/auth/api';
 import { getRoleDisplayLabel, getRoleHomePath, useAuthStore } from '@/store/authStore';
 
+const { Header, Content, Footer } = Layout;
+const { Text } = Typography;
+
 export function PublicLayout() {
-  const { user, refreshToken, logout } = useAuthStore();
+  const { token } = theme.useToken();
+  const user = useAuthStore((s) => s.user);
+  const refreshToken = useAuthStore((s) => s.refreshToken);
+  const logout = useAuthStore((s) => s.logout);
   const location = useLocation();
   const isVipTicketRoute = location.pathname.startsWith('/vip-ticket/');
 
@@ -23,73 +35,101 @@ export function PublicLayout() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FAF7F4] text-[#181512] transition-colors dark:bg-[#11100E] dark:text-[#FAF6F3]">
-      <header className="sticky top-0 z-30 border-b border-[#EFEAE4] bg-white/95 backdrop-blur-md dark:border-[#26221F] dark:bg-[#161412]/95">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
-          <Link to="/" className="flex items-center gap-2.5">
+    <Layout style={{ minHeight: '100dvh', background: token.colorBgLayout }}>
+      <Header
+        style={{
+          position: 'sticky',
+          top: 0,
+          zIndex: 30,
+          height: 56,
+          lineHeight: 'normal',
+          paddingInline: 16,
+          background: token.colorBgContainer,
+          borderBottom: `1px solid ${token.colorBorderSecondary}`,
+          display: 'flex',
+          alignItems: 'center',
+        }}
+      >
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3">
+          <Link to="/" className="flex min-w-0 items-center gap-2.5 no-underline">
             <DnuBrandMark size="sm" variant="orange" />
-            <div className="leading-tight">
-              <p className="text-sm font-extrabold tracking-tight text-[#181512] dark:text-[#FAF6F3]">
-                DNU <span className="text-[#F36F21]">UniEvent</span>
-              </p>
-              <p className="text-[10px] font-medium text-[#7A7068] dark:text-[#9C9289]">
+            <div className="min-w-0 leading-tight">
+              <div
+                className="truncate text-sm font-bold tracking-tight"
+                style={{ color: token.colorText }}
+              >
+                DNU <span style={{ color: token.colorPrimary }}>UniEvent</span>
+              </div>
+              <div
+                className="truncate text-[11px]"
+                style={{ color: token.colorTextSecondary }}
+              >
                 {isVipTicketRoute
-                  ? 'Đại học Đại Nam · Thiệp mời Đại biểu VIP'
-                  : 'Đại học Đại Nam · Xác thực Chứng nhận'}
-              </p>
+                  ? 'Trường Đại học Đại Nam · Thiệp mời Đại biểu VIP'
+                  : 'Trường Đại học Đại Nam · Xác thực Chứng nhận'}
+              </div>
             </div>
           </Link>
 
-          <nav className="flex items-center gap-2.5 text-sm font-medium">
+          <Space size={8} align="center">
             <ThemeToggle />
 
             {user ? (
               <>
-                <Link
-                  to={getRoleHomePath(user.role)}
-                  className={
-                    user.role === 'Student'
-                      ? 'inline-flex items-center gap-1.5 rounded-full bg-[#FDEEE3] px-3 py-1.5 text-xs font-semibold text-[#E05A10] dark:bg-[#F36F21]/18 dark:text-[#FF944D]'
-                      : 'inline-flex items-center gap-1.5 rounded-full bg-[#181512] px-3 py-1.5 text-xs font-semibold text-white dark:bg-[#F36F21]'
-                  }
-                >
-                  {user.role === 'Student' ? (
-                    <UserCircle2 className="h-4 w-4" aria-hidden="true" />
-                  ) : (
-                    <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                  )}
-                  <span className="hidden sm:inline">
-                    {user.role === 'Student' ? user.fullName : getRoleDisplayLabel(user.role)}
-                  </span>
+                <Link to={getRoleHomePath(user.role)}>
+                  <Button
+                    type="default"
+                    size="middle"
+                    icon={
+                      user.role === 'Student' ? (
+                        <UserOutlined />
+                      ) : (
+                        <SafetyCertificateOutlined />
+                      )
+                    }
+                  >
+                    <span className="hidden sm:inline">
+                      {user.role === 'Student' ? user.fullName : getRoleDisplayLabel(user.role)}
+                    </span>
+                  </Button>
                 </Link>
-                <button
-                  type="button"
+                <Button
+                  type="text"
+                  danger
+                  size="middle"
+                  icon={<LogoutOutlined />}
                   onClick={() => void handleLogout()}
-                  className="text-xs font-medium text-[#7A7068] hover:text-rose-600 dark:text-[#9C9289] dark:hover:text-rose-400"
                 >
-                  Đăng xuất
-                </button>
+                  <span className="hidden sm:inline">Đăng xuất</span>
+                </Button>
               </>
             ) : (
-              <Link
-                to="/login"
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#F36F21] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#E05A10]"
-              >
-                <LogIn className="h-4 w-4" aria-hidden="true" />
-                <span>Đăng nhập</span>
+              <Link to="/login">
+                <Button type="primary" size="middle" icon={<LoginOutlined />}>
+                  Cổng đăng nhập
+                </Button>
               </Link>
             )}
-          </nav>
+          </Space>
         </div>
-      </header>
+      </Header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+      <Content className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
         <Outlet />
-      </main>
+      </Content>
 
-      <footer className="border-t border-[#EFEAE4] bg-white py-5 text-center text-xs text-[#8A8078] dark:border-[#26221F] dark:bg-[#161412] dark:text-[#8E847C]">
-        © 2026 DNU UniEvent · Trường Đại học Đại Nam
-      </footer>
-    </div>
+      <Footer
+        style={{
+          textAlign: 'center',
+          padding: '16px 24px',
+          background: token.colorBgContainer,
+          borderTop: `1px solid ${token.colorBorderSecondary}`,
+        }}
+      >
+        <Text type="secondary" style={{ fontSize: 12 }}>
+          © 2026 DNU UniEvent · Trường Đại học Đại Nam
+        </Text>
+      </Footer>
+    </Layout>
   );
 }

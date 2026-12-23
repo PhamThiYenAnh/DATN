@@ -1,16 +1,41 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Award, Download, ExternalLink, Eye, FileText, X } from 'lucide-react';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { SkeletonRow } from '@/components/ui/Skeleton';
+import {
+  CopyOutlined,
+  DownloadOutlined,
+  ExportOutlined,
+  EyeOutlined,
+  FileTextOutlined,
+  SafetyCertificateOutlined,
+} from '@ant-design/icons';
+import {
+  Button,
+  Card,
+  Empty,
+  Grid,
+  List,
+  Modal,
+  Skeleton,
+  Space,
+  Table,
+  Tag,
+  Tooltip,
+  Typography,
+  theme,
+} from 'antd';
+import type { TableColumnsType } from 'antd';
 import { certificatesApi } from '@/features/certificates/api';
 import { CertificateItem } from '@/features/certificates/types';
 import { toast } from '@/store/toastStore';
 import { formatDateTime } from '@/utils/formatDate';
 
+const { Title, Text } = Typography;
+
 export function CertificatesPage() {
+  const { token } = theme.useToken();
+  const screens = Grid.useBreakpoint();
+  const isDesktop = screens.md ?? true;
+
   const [items, setItems] = useState<CertificateItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -21,14 +46,27 @@ export function CertificatesPage() {
   } | null>(null);
 
   useEffect(() => {
+    let active = true;
     certificatesApi
       .getMyCertificates()
-      .then(setItems)
-      .catch((err) => toast.error(err instanceof Error ? err.message : 'Không tải được chứng nhận.'))
-      .finally(() => setLoading(false));
+      .then((res) => {
+        if (active) setItems(res);
+      })
+      .catch((err) => {
+        if (active) {
+          toast.error(err instanceof Error ? err.message : 'Không tải được danh sách chứng nhận.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // Clean up Object URL on modal close / unmount to prevent memory leaks
+  // Clean up Object URL on modal close / unmount
   useEffect(() => {
     const currentUrl = previewState?.blobUrl;
     return () => {
@@ -37,17 +75,6 @@ export function CertificatesPage() {
       }
     };
   }, [previewState?.blobUrl]);
-
-  useEffect(() => {
-    if (!previewState) return;
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        setPreviewState(null);
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [previewState]);
 
   async function handleDownload(cert: CertificateItem) {
     setDownloadingId(cert.id);
@@ -74,132 +101,299 @@ export function CertificatesPage() {
     }
   }
 
-  if (loading) return <SkeletonRow variant="card" count={3} />;
+  function handleCopyCode(code: string) {
+    if (!navigator.clipboard) return;
+    navigator.clipboard
+      .writeText(code)
+      .then(() => toast.success('Đã sao chép mã xác thực chứng nhận.'))
+      .catch(() => {});
+  }
+
+  const columns: TableColumnsType<CertificateItem> = [
+    {
+      title: 'Sự kiện & Đơn vị chủ trì',
+      dataIndex: 'eventTitle',
+      key: 'eventTitle',
+      render: (_, cert) => (
+        <div className="min-w-[220px] space-y-0.5">
+          <Text strong style={{ display: 'block', fontSize: 13.5 }}>
+            {cert.eventTitle}
+          </Text>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {cert.facultyName} · Tổ chức: {formatDateTime(cert.eventStartTime)}
+          </Text>
+        </div>
+      ),
+    },
+    {
+      title: 'Ngày cấp',
+      dataIndex: 'issuedAt',
+      key: 'issuedAt',
+      width: 155,
+      render: (iso: string) => (
+        <span className="tabular-nums text-xs">{formatDateTime(iso)}</span>
+      ),
+    },
+    {
+      title: 'Mã xác thực',
+      dataIndex: 'verificationCode',
+      key: 'verificationCode',
+      width: 240,
+      render: (code: string) => (
+        <Space size={4}>
+          <code
+            className="rounded px-2 py-0.5 font-mono text-xs font-semibold"
+            style={{
+              background: token.colorBgLayout,
+              color: token.colorPrimary,
+              border: `1px solid ${token.colorBorderSecondary}`,
+            }}
+          >
+            {code}
+          </code>
+          <Tooltip title="Sao chép mã xác thực">
+            <Button
+              type="text"
+              size="small"
+              aria-label="Sao chép mã xác thực"
+              icon={<CopyOutlined aria-hidden="true" />}
+              onClick={() => handleCopyCode(code)}
+            />
+          </Tooltip>
+        </Space>
+      ),
+    },
+    {
+      title: 'Thao tác',
+      key: 'actions',
+      width: 320,
+      align: 'right',
+      render: (_, cert) => (
+        <Space size={6} wrap>
+          <Tooltip title="Xem trước PDF">
+            <Button
+              size="small"
+              icon={<EyeOutlined aria-hidden="true" />}
+              loading={previewLoadingId === cert.id}
+              onClick={() => void handlePreview(cert)}
+            >
+              Xem trước
+            </Button>
+          </Tooltip>
+          <Link to={`/verify/${cert.verificationCode}`}>
+            <Button size="small" icon={<ExportOutlined aria-hidden="true" />}>
+              Xác thực
+            </Button>
+          </Link>
+          <Button
+            type="primary"
+            size="small"
+            icon={<DownloadOutlined aria-hidden="true" />}
+            loading={downloadingId === cert.id}
+            onClick={() => void handleDownload(cert)}
+          >
+            Tải chứng nhận PDF
+          </Button>
+        </Space>
+      ),
+    },
+  ];
+
+  if (loading) {
+    return (
+      <Card>
+        <Skeleton active paragraph={{ rows: 5 }} />
+      </Card>
+    );
+  }
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-2.5">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/20 dark:text-brand-400">
-          <Award className="h-6 w-6" />
-        </div>
+      {/* Page Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#181512] dark:text-white">Chứng nhận điện tử của tôi</h1>
-          <p className="text-sm text-[#7A7068] dark:text-[#9C9289]">
-            Mỗi chứng nhận PDF có mã QR tra cứu xác thực công khai không cần đăng nhập.
-          </p>
+          <Title level={3} style={{ margin: 0, fontWeight: 700 }}>
+            Chứng nhận điện tử của tôi
+          </Title>
+          <Text type="secondary" style={{ fontSize: 13.5 }}>
+            Mỗi chứng nhận PDF có mã QR tra cứu xác thực công khai trực tuyến không cần đăng nhập.
+          </Text>
         </div>
+
+        <Tag
+          color="success"
+          bordered={false}
+          icon={<SafetyCertificateOutlined aria-hidden="true" />}
+          style={{ marginInlineEnd: 0, fontSize: 13, padding: '4px 10px' }}
+        >
+          {items.length} chứng nhận đã cấp
+        </Tag>
       </div>
 
       {items.length === 0 ? (
-        <Card className="py-10 text-center text-sm text-[#7A7068] dark:text-[#9C9289]">
-          Bạn chưa có chứng nhận nào. Sau khi điểm danh hoàn thành sự kiện, hãy gửi đánh giá ở mục <strong>Vé của tôi</strong> hoặc <strong>Điểm RL</strong> để mở khóa chứng nhận PDF.
+        <Card>
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={
+              <span className="text-sm">
+                Bạn chưa có chứng nhận nào. Sau khi điểm danh hoàn thành sự kiện, hãy gửi đánh giá
+                tại mục <strong>Vé của tôi</strong> hoặc <strong>Điểm rèn luyện</strong> để mở khóa
+                chứng nhận PDF.
+              </span>
+            }
+          >
+            <Space>
+              <Link to="/student/registrations">
+                <Button type="primary">Đến Vé của tôi</Button>
+              </Link>
+              <Link to="/student/drl">
+                <Button>Xem Điểm rèn luyện</Button>
+              </Link>
+            </Space>
+          </Empty>
+        </Card>
+      ) : isDesktop ? (
+        <Card styles={{ body: { padding: 0 } }}>
+          <Table<CertificateItem>
+            rowKey="id"
+            columns={columns}
+            dataSource={items}
+            pagination={items.length > 10 ? { pageSize: 10, showSizeChanger: false } : false}
+            scroll={{ x: 840 }}
+            size="middle"
+          />
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {items.map((cert) => (
-            <Card key={cert.id} className="flex flex-col justify-between gap-4">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <Badge tone="success">Đã cấp</Badge>
-                  <span className="font-mono text-xs font-semibold text-brand-700 dark:text-brand-400">
-                    {cert.verificationCode}
-                  </span>
-                </div>
-                <h2 className="text-base font-bold text-[#181512] dark:text-white">{cert.eventTitle}</h2>
-                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">
-                  {cert.facultyName} · Tổ chức ngày {formatDateTime(cert.eventStartTime)}
-                </p>
-                <p className="text-xs text-[#8A8078] dark:text-[#8E847C]">
-                  Ngày cấp: {formatDateTime(cert.issuedAt)}
-                </p>
-              </div>
+        <List<CertificateItem>
+          dataSource={items}
+          split={false}
+          renderItem={(cert) => (
+            <List.Item key={cert.id} style={{ padding: '6px 0' }}>
+              <Card size="small" style={{ width: '100%' }}>
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Tag color="success" bordered={false} style={{ marginInlineEnd: 0 }}>
+                      Đã cấp chứng nhận
+                    </Tag>
+                    <Space size={4}>
+                      <code
+                        className="rounded px-2 py-0.5 font-mono text-xs font-semibold"
+                        style={{
+                          background: token.colorBgLayout,
+                          color: token.colorPrimary,
+                          border: `1px solid ${token.colorBorderSecondary}`,
+                        }}
+                      >
+                        {cert.verificationCode}
+                      </code>
+                      <Button
+                        type="text"
+                        size="small"
+                        aria-label="Sao chép mã xác thực"
+                        icon={<CopyOutlined aria-hidden="true" />}
+                        onClick={() => handleCopyCode(cert.verificationCode)}
+                      />
+                    </Space>
+                  </div>
 
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={previewLoadingId === cert.id}
-                  onClick={() => void handlePreview(cert)}
-                >
-                  <Eye className="h-4 w-4" />
-                  {previewLoadingId === cert.id ? 'Đang mở...' : 'Xem trước Chứng nhận'}
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={downloadingId === cert.id}
-                  onClick={() => void handleDownload(cert)}
-                >
-                  <Download className="h-4 w-4" />
-                  {downloadingId === cert.id ? 'Đang tạo PDF...' : 'Tải chứng nhận PDF'}
-                </Button>
-                <Link to={`/verify/${cert.verificationCode}`}>
-                  <Button variant="outline" size="sm">
-                    <ExternalLink className="h-4 w-4" />
-                    Trang xác thực
-                  </Button>
-                </Link>
-              </div>
-            </Card>
-          ))}
-        </div>
+                  <div>
+                    <Text strong style={{ display: 'block', fontSize: 14 }}>
+                      {cert.eventTitle}
+                    </Text>
+                    <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 2 }}>
+                      {cert.facultyName} · Tổ chức: {formatDateTime(cert.eventStartTime)}
+                    </Text>
+                    <Text type="secondary" style={{ display: 'block', fontSize: 11.5, marginTop: 2 }}>
+                      Ngày cấp: {formatDateTime(cert.issuedAt)}
+                    </Text>
+                  </div>
+
+                  <Space size={8} wrap>
+                    <Button
+                      type="primary"
+                      size="small"
+                      icon={<DownloadOutlined aria-hidden="true" />}
+                      loading={downloadingId === cert.id}
+                      onClick={() => void handleDownload(cert)}
+                    >
+                      Tải chứng nhận PDF
+                    </Button>
+                    <Button
+                      size="small"
+                      icon={<EyeOutlined aria-hidden="true" />}
+                      loading={previewLoadingId === cert.id}
+                      onClick={() => void handlePreview(cert)}
+                    >
+                      Xem trước
+                    </Button>
+                    <Link to={`/verify/${cert.verificationCode}`}>
+                      <Button size="small" icon={<ExportOutlined aria-hidden="true" />}>
+                        Trang xác thực
+                      </Button>
+                    </Link>
+                  </Space>
+                </div>
+              </Card>
+            </List.Item>
+          )}
+        />
       )}
 
-      {/* Inline PDF Certificate Preview Modal */}
-      {previewState && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#11100E]/75 p-4 backdrop-blur-sm"
-          onClick={() => setPreviewState(null)}
-        >
+      {/* Inline PDF Preview Modal */}
+      <Modal
+        open={Boolean(previewState)}
+        onCancel={() => setPreviewState(null)}
+        centered
+        width={920}
+        destroyOnClose
+        title={
+          previewState ? (
+            <Space size={8}>
+              <FileTextOutlined aria-hidden="true" style={{ color: token.colorPrimary }} />
+              <div className="min-w-0 leading-tight">
+                <div className="truncate text-sm font-semibold">
+                  {previewState.cert.eventTitle}
+                </div>
+                <Text type="secondary" style={{ fontSize: 11.5, fontFamily: 'monospace' }}>
+                  Mã xác thực: {previewState.cert.verificationCode}
+                </Text>
+              </div>
+            </Space>
+          ) : null
+        }
+        footer={
+          previewState ? (
+            <Space>
+              <Button onClick={() => setPreviewState(null)}>Đóng</Button>
+              <Button
+                type="primary"
+                icon={<DownloadOutlined aria-hidden="true" />}
+                loading={downloadingId === previewState.cert.id}
+                onClick={() => void handleDownload(previewState.cert)}
+              >
+                Tải PDF
+              </Button>
+            </Space>
+          ) : null
+        }
+      >
+        {previewState ? (
           <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Xem trước Chứng nhận PDF"
-            onClick={(e) => e.stopPropagation()}
-            className="flex h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#EFEAE4] bg-white shadow-2xl dark:border-[#2B2623] dark:bg-[#1B1917]"
+            className="overflow-hidden rounded-lg"
+            style={{
+              height: '70vh',
+              background: token.colorBgLayout,
+              border: `1px solid ${token.colorBorderSecondary}`,
+            }}
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFEAE4] px-5 py-3.5 dark:border-[#2B2623]">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <FileText className="h-5 w-5 shrink-0 text-brand-600 dark:text-brand-400" />
-                <div className="min-w-0">
-                  <h2 className="truncate text-sm font-bold text-[#181512] dark:text-white sm:text-base">
-                    {previewState.cert.eventTitle}
-                  </h2>
-                  <p className="font-mono text-xs text-[#7A7068] dark:text-[#9C9289]">
-                    Mã xác thực: {previewState.cert.verificationCode}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  disabled={downloadingId === previewState.cert.id}
-                  onClick={() => void handleDownload(previewState.cert)}
-                >
-                  <Download className="h-4 w-4" />
-                  Tải PDF
-                </Button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewState(null)}
-                  aria-label="Đóng xem trước"
-                  className="rounded-lg p-1.5 text-[#7A7068] hover:bg-[#F3EFEA] dark:text-[#9C9289] dark:hover:bg-[#221F1C]"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 bg-[#F3EFEA] p-3 dark:bg-[#11100E]">
-              <iframe
-                src={previewState.blobUrl}
-                title={`Chứng nhận ${previewState.cert.eventTitle}`}
-                className="h-full w-full rounded-xl border border-[#EFEAE4] bg-white dark:border-[#2B2623] dark:bg-[#1B1917]"
-              />
-            </div>
+            <iframe
+              src={previewState.blobUrl}
+              title={`Chứng nhận ${previewState.cert.eventTitle}`}
+              className="h-full w-full border-0 bg-white"
+            />
           </div>
-        </div>
-      )}
+        ) : null}
+      </Modal>
     </div>
   );
 }

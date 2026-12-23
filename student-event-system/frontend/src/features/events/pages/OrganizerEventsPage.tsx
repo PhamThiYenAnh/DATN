@@ -1,29 +1,54 @@
-import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  Ban,
-  CalendarPlus,
-  Check,
-  Crown,
-  Download,
-  Edit3,
-  ExternalLink,
-  FileText,
-  MoreHorizontal,
-  QrCode,
-  ScanLine,
-  Search,
-  Send,
-  Upload,
-  UserCheck,
-  Users,
-  X,
-} from 'lucide-react';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
+  CrownOutlined,
+  DownloadOutlined,
+  EditOutlined,
+  EllipsisOutlined,
+  ExportOutlined,
+  FileTextOutlined,
+  PlusOutlined,
+  QrcodeOutlined,
+  ScanOutlined,
+  SendOutlined,
+  StopOutlined,
+  TeamOutlined,
+  UploadOutlined,
+  UserOutlined,
+} from '@ant-design/icons';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  Col,
+  DatePicker,
+  Divider,
+  Drawer,
+  Dropdown,
+  Empty,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Row,
+  Segmented,
+  Select,
+  Space,
+  Spin,
+  Switch,
+  Table,
+  Tag,
+  Typography,
+  theme,
+} from 'antd';
+import type { MenuProps, TableColumnsType } from 'antd';
+import dayjs, { Dayjs } from 'dayjs';
 import { EventLocationMap } from '@/components/ui/EventLocationMap';
-import { SkeletonRow } from '@/components/ui/Skeleton';
+import { drlApi } from '@/features/drl/api';
+import { SemesterItem } from '@/features/drl/types';
+import { hasEventPermission } from '@/features/event-permissions/types';
 import { eventsApi } from '@/features/events/api';
 import {
   AssignableStaffItem,
@@ -33,27 +58,30 @@ import {
   FacultyCatalogItem,
   UpsertEventPayload,
 } from '@/features/events/types';
-import { drlApi } from '@/features/drl/api';
-import { SemesterItem } from '@/features/drl/types';
-import { hasEventPermission } from '@/features/event-permissions/types';
 import { useAuthStore } from '@/store/authStore';
 import { toast } from '@/store/toastStore';
-import { cn } from '@/utils/cn';
 import { formatDateTime } from '@/utils/formatDate';
 import { DEFAULT_CAMPUS_COORDS } from '@/utils/geo';
 import { getEventStatusLabel } from '@/utils/labels';
 import { useDebounce } from '@/utils/useDebounce';
 
-const statusTone: Record<EventStatus, 'neutral' | 'warning' | 'success' | 'danger' | 'brand'> = {
-  Draft: 'neutral',
-  Pending: 'warning',
-  Approved: 'success',
-  Rejected: 'danger',
-  Cancelled: 'neutral',
-  Completed: 'brand',
+const { Title, Text } = Typography;
+
+type StatusFilterKey = 'ALL' | EventStatus;
+
+const STATUS_BADGE_META: Record<
+  EventStatus,
+  { color: string; badgeStatus: 'default' | 'warning' | 'success' | 'error' | 'processing' }
+> = {
+  Draft: { color: 'default', badgeStatus: 'default' },
+  Pending: { color: 'warning', badgeStatus: 'warning' },
+  Approved: { color: 'success', badgeStatus: 'success' },
+  Rejected: { color: 'error', badgeStatus: 'error' },
+  Cancelled: { color: 'default', badgeStatus: 'default' },
+  Completed: { color: 'blue', badgeStatus: 'processing' },
 };
 
-const statusLabels: Record<'ALL' | EventStatus, string> = {
+const STATUS_LABELS: Record<StatusFilterKey, string> = {
   ALL: 'Tất cả',
   Draft: 'Bản nháp',
   Pending: 'Chờ duyệt',
@@ -63,29 +91,39 @@ const statusLabels: Record<'ALL' | EventStatus, string> = {
   Cancelled: 'Đã hủy',
 };
 
-const statusFilterOrder: Array<'ALL' | EventStatus> = [
-  'ALL',
-  'Draft',
-  'Pending',
-  'Approved',
-  'Rejected',
-  'Completed',
-  'Cancelled',
-];
-
-function toLocalInput(iso: string): string {
-  const d = new Date(iso);
-  const offset = d.getTimezoneOffset();
-  const local = new Date(d.getTime() - offset * 60000);
-  return local.toISOString().slice(0, 16);
+interface EventDrawerFormValues {
+  title: string;
+  description: string;
+  facultyId: string;
+  managerUserId?: string;
+  drlCategoryId: string;
+  semesterId?: string;
+  scannerUserIds: string[];
+  startTime: Dayjs;
+  endTime: Dayjs;
+  registrationDeadline: Dayjs;
+  locationName: string;
+  checkInRadiusMeters: number;
+  latitude?: number | null;
+  longitude?: number | null;
+  maxCapacity: number;
+  vipCapacity: number;
+  drlPoints: number;
+  posterUrl?: string;
+  requireCheckOut: boolean;
 }
 
 export function OrganizerEventsPage() {
+  const { token } = theme.useToken();
   const user = useAuthStore((s) => s.user);
   const isAdmin = user?.role === 'Admin';
   const routePrefix = isAdmin ? '/admin' : '/manager';
 
   const [searchParams, setSearchParams] = useSearchParams();
+  const [eventForm] = Form.useForm<EventDrawerFormValues>();
+  const [cancelForm] = Form.useForm<{ reason: string }>();
+  const posterInputRef = useRef<HTMLInputElement>(null);
+
   const [events, setEvents] = useState<EventSummary[]>([]);
   const [categories, setCategories] = useState<DrlCategoryItem[]>([]);
   const [faculties, setFaculties] = useState<FacultyCatalogItem[]>([]);
@@ -94,20 +132,27 @@ export function OrganizerEventsPage() {
   const [assignableScanners, setAssignableScanners] = useState<AssignableStaffItem[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Search & status filters
+  // Filters
   const [searchInput, setSearchInput] = useState('');
-  const debouncedSearch = useDebounce(searchInput, 350);
-  const [statusFilter, setStatusFilter] = useState<'ALL' | EventStatus>('ALL');
+  const debouncedSearch = useDebounce(searchInput, 300);
+  const [statusFilter, setStatusFilter] = useState<StatusFilterKey>('ALL');
 
-  // Create / Edit modal state
-  const [modalOpen, setModalOpen] = useState(false);
+  // Create / Edit Drawer
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [uploadingPoster, setUploadingPoster] = useState(false);
   const saveAsDraftRef = useRef(false);
+
+  // Watched fields for live map sync
+  const watchedLat = Form.useWatch('latitude', eventForm);
+  const watchedLng = Form.useWatch('longitude', eventForm);
+  const watchedRadius = Form.useWatch('checkInRadiusMeters', eventForm);
+  const watchedLocationName = Form.useWatch('locationName', eventForm);
 
   // Quick Scanner Assignment Modal
   const [scannerModalEvent, setScannerModalEvent] = useState<EventSummary | null>(null);
+  const [scannerSearch, setScannerSearch] = useState('');
   const [selectedModalScannerIds, setSelectedModalScannerIds] = useState<string[]>([]);
   const [loadingScannerModal, setLoadingScannerModal] = useState(false);
   const [savingScanners, setSavingScanners] = useState(false);
@@ -115,35 +160,9 @@ export function OrganizerEventsPage() {
   // Submit / Cancel lifecycle state
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<EventSummary | null>(null);
-  const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
 
-  // Per-card overflow actions menu
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-
-  const [form, setForm] = useState({
-    title: '',
-    description: '',
-    posterUrl: '',
-    startTime: '',
-    endTime: '',
-    registrationDeadline: '',
-    locationName: '',
-    latitude: DEFAULT_CAMPUS_COORDS.lat.toString(),
-    longitude: DEFAULT_CAMPUS_COORDS.lng.toString(),
-    checkInRadiusMeters: '150',
-    maxCapacity: '100',
-    vipCapacity: '0',
-    drlPoints: '5',
-    requireCheckOut: false,
-    facultyId: user?.facultyId || '',
-    managerUserId: '',
-    scannerUserIds: [] as string[],
-    drlCategoryId: '',
-    semesterId: '',
-  });
-
-  async function loadAll() {
+  const loadAll = useCallback(async () => {
     setLoading(true);
     try {
       const [myEvents, cats, facs, sems, scanners, managers] = await Promise.all([
@@ -160,151 +179,138 @@ export function OrganizerEventsPage() {
       setSemesters(sems);
       setAssignableScanners(scanners);
       setAssignableManagers(managers);
-
-      if (cats.length > 0 && !form.drlCategoryId) {
-        setForm((prev) => ({
-          ...prev,
-          drlCategoryId: cats[0].id,
-          facultyId: prev.facultyId || user?.facultyId || facs[0]?.id || '',
-          managerUserId: prev.managerUserId || managers[0]?.id || '',
-          semesterId: prev.semesterId || sems.find((s) => s.isCurrent && !s.isLocked)?.id || '',
-        }));
-      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Không tải được danh sách sự kiện.');
     } finally {
       setLoading(false);
     }
-  }
+  }, [isAdmin]);
 
   useEffect(() => {
     void loadAll();
-  }, [isAdmin]);
+  }, [loadAll]);
+
+  const openCreateDrawer = useCallback(() => {
+    const start = dayjs().add(3, 'day').hour(8).minute(0).second(0);
+    const end = start.add(3, 'hour');
+    const deadline = start.subtract(1, 'day');
+    setEditingId(null);
+    saveAsDraftRef.current = false;
+    eventForm.setFieldsValue({
+      title: '',
+      description: '',
+      posterUrl: '',
+      startTime: start,
+      endTime: end,
+      registrationDeadline: deadline,
+      locationName: 'Hội trường A1 — Đại học Đại Nam',
+      latitude: DEFAULT_CAMPUS_COORDS.lat,
+      longitude: DEFAULT_CAMPUS_COORDS.lng,
+      checkInRadiusMeters: 150,
+      maxCapacity: 100,
+      vipCapacity: 0,
+      drlPoints: 5,
+      requireCheckOut: false,
+      facultyId: user?.facultyId || faculties[0]?.id || '',
+      managerUserId: isAdmin ? assignableManagers[0]?.id || undefined : undefined,
+      scannerUserIds: assignableScanners[0] ? [assignableScanners[0].id] : [],
+      drlCategoryId: categories[0]?.id || '',
+      semesterId: semesters.find((s) => s.isCurrent && !s.isLocked)?.id || undefined,
+    });
+    setDrawerOpen(true);
+  }, [
+    assignableManagers,
+    assignableScanners,
+    categories,
+    eventForm,
+    faculties,
+    isAdmin,
+    semesters,
+    user?.facultyId,
+  ]);
 
   const shouldAutoCreate = searchParams.get('create') === '1';
   useEffect(() => {
     if (!shouldAutoCreate || loading) return;
-    openCreateModal();
+    openCreateDrawer();
     const next = new URLSearchParams(searchParams);
     next.delete('create');
     setSearchParams(next, { replace: true });
-  }, [shouldAutoCreate, loading]);
+  }, [shouldAutoCreate, loading, openCreateDrawer, searchParams, setSearchParams]);
 
+  // Populate default master-data fields if the Create Drawer was opened before reference lists resolved
   useEffect(() => {
-    if (!modalOpen && !cancelTarget && !scannerModalEvent && !openMenuId) return;
-
-    function handleMouseDown(e: MouseEvent) {
-      if (!openMenuId) return;
-      const target = e.target as HTMLElement | null;
-      if (!target?.closest('[data-event-action-menu]')) {
-        setOpenMenuId(null);
-      }
+    if (!drawerOpen || editingId) return;
+    const current = eventForm.getFieldsValue([
+      'drlCategoryId',
+      'facultyId',
+      'semesterId',
+      'managerUserId',
+      'scannerUserIds',
+    ]);
+    const patch: Partial<EventDrawerFormValues> = {};
+    if (!current.drlCategoryId && categories[0]?.id) {
+      patch.drlCategoryId = categories[0].id;
     }
-
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key !== 'Escape') return;
-      if (openMenuId) {
-        setOpenMenuId(null);
-      } else if (cancelTarget && !cancelling) {
-        setCancelTarget(null);
-      } else if (scannerModalEvent && !savingScanners) {
-        setScannerModalEvent(null);
-      } else if (modalOpen && !saving) {
-        setModalOpen(false);
-      }
+    if (!current.facultyId && (user?.facultyId || faculties[0]?.id)) {
+      patch.facultyId = user?.facultyId || faculties[0]?.id;
     }
-
-    document.addEventListener('mousedown', handleMouseDown);
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleMouseDown);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [modalOpen, saving, cancelTarget, cancelling, scannerModalEvent, savingScanners, openMenuId]);
-
-  const filteredEvents = useMemo(() => {
-    const q = debouncedSearch.trim().toLowerCase();
-    return events.filter((ev) => {
-      if (statusFilter !== 'ALL' && ev.status !== statusFilter) {
-        return false;
-      }
-      if (
-        q &&
-        !ev.title.toLowerCase().includes(q) &&
-        !ev.facultyName.toLowerCase().includes(q) &&
-        !ev.managerName.toLowerCase().includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [events, statusFilter, debouncedSearch]);
-
-  const countByStatus = useMemo(() => {
-    const counts: Record<string, number> = { ALL: events.length };
-    for (const ev of events) {
-      counts[ev.status] = (counts[ev.status] || 0) + 1;
+    if (!current.semesterId) {
+      const activeSem = semesters.find((s) => s.isCurrent && !s.isLocked)?.id;
+      if (activeSem) patch.semesterId = activeSem;
     }
-    return counts;
-  }, [events]);
+    if (isAdmin && !current.managerUserId && assignableManagers[0]?.id) {
+      patch.managerUserId = assignableManagers[0].id;
+    }
+    if (
+      (!current.scannerUserIds || current.scannerUserIds.length === 0) &&
+      assignableScanners[0]?.id
+    ) {
+      patch.scannerUserIds = [assignableScanners[0].id];
+    }
+    if (Object.keys(patch).length > 0) {
+      eventForm.setFieldsValue(patch);
+    }
+  }, [
+    drawerOpen,
+    editingId,
+    categories,
+    faculties,
+    semesters,
+    assignableManagers,
+    assignableScanners,
+    isAdmin,
+    user?.facultyId,
+    eventForm,
+  ]);
 
-  function openCreateModal() {
-    const start = new Date(Date.now() + 3 * 24 * 3600 * 1000);
-    const end = new Date(start.getTime() + 3 * 3600 * 1000);
-    const deadline = new Date(start.getTime() - 24 * 3600 * 1000);
-    setEditingId(null);
-    saveAsDraftRef.current = false;
-    setForm({
-      title: '',
-      description: '',
-      posterUrl: '',
-      startTime: toLocalInput(start.toISOString()),
-      endTime: toLocalInput(end.toISOString()),
-      registrationDeadline: toLocalInput(deadline.toISOString()),
-      locationName: 'Hội trường A1 — Đại học Đại Nam',
-      latitude: DEFAULT_CAMPUS_COORDS.lat.toString(),
-      longitude: DEFAULT_CAMPUS_COORDS.lng.toString(),
-      checkInRadiusMeters: '150',
-      maxCapacity: '100',
-      vipCapacity: '0',
-      drlPoints: '5',
-      requireCheckOut: false,
-      facultyId: user?.facultyId || faculties[0]?.id || '',
-      managerUserId: isAdmin ? assignableManagers[0]?.id || '' : '',
-      scannerUserIds: assignableScanners[0] ? [assignableScanners[0].id] : [],
-      drlCategoryId: categories[0]?.id || '',
-      semesterId: semesters.find((s) => s.isCurrent && !s.isLocked)?.id || '',
-    });
-    setModalOpen(true);
-  }
-
-  async function openEditModal(id: string) {
+  async function openEditDrawer(id: string) {
     try {
       const detail = await eventsApi.getById(id);
       setEditingId(detail.id);
       saveAsDraftRef.current = false;
-      setForm({
+      eventForm.setFieldsValue({
         title: detail.title,
         description: detail.description,
         posterUrl: detail.posterUrl || '',
-        startTime: toLocalInput(detail.startTime),
-        endTime: toLocalInput(detail.endTime),
-        registrationDeadline: toLocalInput(detail.registrationDeadline),
+        startTime: dayjs(detail.startTime),
+        endTime: dayjs(detail.endTime),
+        registrationDeadline: dayjs(detail.registrationDeadline),
         locationName: detail.locationName,
-        latitude: detail.latitude?.toString() ?? '',
-        longitude: detail.longitude?.toString() ?? '',
-        checkInRadiusMeters: detail.checkInRadiusMeters.toString(),
-        maxCapacity: detail.maxCapacity.toString(),
-        vipCapacity: (detail.vipCapacity ?? 0).toString(),
-        drlPoints: detail.drlPoints.toString(),
+        latitude: detail.latitude ?? null,
+        longitude: detail.longitude ?? null,
+        checkInRadiusMeters: detail.checkInRadiusMeters,
+        maxCapacity: detail.maxCapacity,
+        vipCapacity: detail.vipCapacity ?? 0,
+        drlPoints: detail.drlPoints,
         requireCheckOut: detail.requireCheckOut,
         facultyId: detail.facultyId,
         managerUserId: detail.managerUserId,
         scannerUserIds: (detail.assignedScanners ?? []).map((s) => s.userId),
         drlCategoryId: detail.drlCategoryId,
-        semesterId: detail.semesterId || '',
+        semesterId: detail.semesterId || undefined,
       });
-      setModalOpen(true);
+      setDrawerOpen(true);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Không tải được chi tiết sự kiện.');
     }
@@ -312,6 +318,7 @@ export function OrganizerEventsPage() {
 
   async function openScannerAssignModal(ev: EventSummary) {
     setScannerModalEvent(ev);
+    setScannerSearch('');
     setLoadingScannerModal(true);
     try {
       const detail = await eventsApi.getById(ev.id);
@@ -324,8 +331,7 @@ export function OrganizerEventsPage() {
     }
   }
 
-  async function handleSaveScannerAssignments(e: FormEvent) {
-    e.preventDefault();
+  async function handleSaveScannerAssignments() {
     if (!scannerModalEvent) return;
     setSavingScanners(true);
     try {
@@ -342,69 +348,53 @@ export function OrganizerEventsPage() {
     }
   }
 
-  function toggleFormScanner(scannerId: string) {
-    setForm((prev) => ({
-      ...prev,
-      scannerUserIds: prev.scannerUserIds.includes(scannerId)
-        ? prev.scannerUserIds.filter((id) => id !== scannerId)
-        : [...prev.scannerUserIds, scannerId],
-    }));
-  }
-
-  function toggleModalScanner(scannerId: string) {
-    setSelectedModalScannerIds((prev) =>
-      prev.includes(scannerId) ? prev.filter((id) => id !== scannerId) : [...prev, scannerId]
-    );
-  }
-
   function handleMapLocationChange(lat: number, lng: number) {
-    setForm((prev) => ({
-      ...prev,
-      latitude: lat.toFixed(6),
-      longitude: lng.toFixed(6),
-    }));
+    eventForm.setFieldsValue({
+      latitude: Number(lat.toFixed(6)),
+      longitude: Number(lng.toFixed(6)),
+    });
   }
 
   async function handlePosterFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    setUploading(true);
+    setUploadingPoster(true);
     try {
       const url = await eventsApi.uploadPoster(file);
-      setForm((prev) => ({ ...prev, posterUrl: url }));
+      eventForm.setFieldValue('posterUrl', url);
       toast.success('Đã tải ảnh bìa sự kiện lên máy chủ.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Tải ảnh bìa thất bại.');
     } finally {
-      setUploading(false);
+      setUploadingPoster(false);
+      e.target.value = '';
     }
   }
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function handleSubmitEvent(values: EventDrawerFormValues) {
     setSaving(true);
     try {
       const payload: UpsertEventPayload = {
-        title: form.title,
-        description: form.description,
-        posterUrl: form.posterUrl || null,
-        startTime: new Date(form.startTime).toISOString(),
-        endTime: new Date(form.endTime).toISOString(),
-        registrationDeadline: new Date(form.registrationDeadline).toISOString(),
-        locationName: form.locationName,
-        latitude: form.latitude ? Number(form.latitude) : null,
-        longitude: form.longitude ? Number(form.longitude) : null,
-        checkInRadiusMeters: Number(form.checkInRadiusMeters) || 150,
-        maxCapacity: Number(form.maxCapacity),
-        vipCapacity: Math.max(0, Number(form.vipCapacity) || 0),
-        drlPoints: Number(form.drlPoints),
-        requireCheckOut: form.requireCheckOut,
-        facultyId: form.facultyId || null,
-        managerUserId: isAdmin ? form.managerUserId || null : null,
-        scannerUserIds: form.scannerUserIds,
-        drlCategoryId: form.drlCategoryId,
+        title: values.title.trim(),
+        description: values.description.trim(),
+        posterUrl: values.posterUrl?.trim() || null,
+        startTime: values.startTime.toISOString(),
+        endTime: values.endTime.toISOString(),
+        registrationDeadline: values.registrationDeadline.toISOString(),
+        locationName: values.locationName.trim(),
+        latitude: values.latitude != null ? Number(values.latitude) : null,
+        longitude: values.longitude != null ? Number(values.longitude) : null,
+        checkInRadiusMeters: Number(values.checkInRadiusMeters) || 150,
+        maxCapacity: Number(values.maxCapacity),
+        vipCapacity: Math.max(0, Number(values.vipCapacity) || 0),
+        drlPoints: Number(values.drlPoints),
+        requireCheckOut: Boolean(values.requireCheckOut),
+        facultyId: values.facultyId || null,
+        managerUserId: isAdmin ? values.managerUserId || null : null,
+        scannerUserIds: values.scannerUserIds ?? [],
+        drlCategoryId: values.drlCategoryId,
         saveAsDraft: editingId ? undefined : saveAsDraftRef.current,
-        semesterId: form.semesterId || null,
+        semesterId: values.semesterId || null,
       };
 
       if (editingId) {
@@ -424,7 +414,7 @@ export function OrganizerEventsPage() {
               : 'Đã gửi đề xuất sự kiện thành công (trạng thái Chờ duyệt).'
         );
       }
-      setModalOpen(false);
+      setDrawerOpen(false);
       await loadAll();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Lưu sự kiện thất bại.');
@@ -446,22 +436,14 @@ export function OrganizerEventsPage() {
     }
   }
 
-  async function handleCancelEventSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function handleCancelEventFinish(values: { reason: string }) {
     if (!cancelTarget) return;
-
-    const trimmedReason = cancelReason.trim();
-    if (trimmedReason.length < 10) {
-      toast.error('Lý do hủy sự kiện phải có ít nhất 10 ký tự.');
-      return;
-    }
-
     setCancelling(true);
     try {
-      await eventsApi.cancelEvent(cancelTarget.id, trimmedReason);
+      await eventsApi.cancelEvent(cancelTarget.id, values.reason.trim());
       toast.success(`Đã hủy sự kiện "${cancelTarget.title}" và thông báo đến sinh viên.`);
       setCancelTarget(null);
-      setCancelReason('');
+      cancelForm.resetFields();
       await loadAll();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Hủy sự kiện thất bại.');
@@ -479,945 +461,854 @@ export function OrganizerEventsPage() {
     }
   }
 
+  const countByStatus = useMemo(() => {
+    const counts: Record<string, number> = { ALL: events.length };
+    for (const ev of events) {
+      counts[ev.status] = (counts[ev.status] || 0) + 1;
+    }
+    return counts;
+  }, [events]);
+
+  const filteredEvents = useMemo(() => {
+    const q = debouncedSearch.trim().toLowerCase();
+    return events.filter((ev) => {
+      if (statusFilter !== 'ALL' && ev.status !== statusFilter) return false;
+      if (
+        q &&
+        !ev.title.toLowerCase().includes(q) &&
+        !ev.facultyName.toLowerCase().includes(q) &&
+        !ev.managerName.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [events, statusFilter, debouncedSearch]);
+
+  const filteredModalScanners = useMemo(() => {
+    const q = scannerSearch.trim().toLowerCase();
+    if (!q) return assignableScanners;
+    return assignableScanners.filter(
+      (sc) =>
+        sc.fullName.toLowerCase().includes(q) ||
+        sc.email.toLowerCase().includes(q) ||
+        (sc.studentCode ?? '').toLowerCase().includes(q)
+    );
+  }, [assignableScanners, scannerSearch]);
+
+  const statusSegmentOptions = useMemo(
+    () =>
+      (['ALL', 'Draft', 'Pending', 'Approved', 'Completed', 'Rejected', 'Cancelled'] as const).map(
+        (key) => ({
+          value: key,
+          label: `${STATUS_LABELS[key]} (${countByStatus[key] ?? 0})`,
+        })
+      ),
+    [countByStatus]
+  );
+
+  const columns: TableColumnsType<EventSummary> = [
+    {
+      title: 'Sự kiện & Đơn vị',
+      key: 'event',
+      render: (_, ev) => (
+        <div className="min-w-[230px] space-y-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Text strong style={{ fontSize: 13.5 }}>
+              {ev.title}
+            </Text>
+          </div>
+          <Space size={6} wrap>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {ev.facultyName}
+            </Text>
+            <Tag color="orange" bordered={false} style={{ marginInlineEnd: 0, fontSize: 11 }}>
+              +{ev.drlPoints} ĐRL
+            </Tag>
+            {ev.semesterCode ? (
+              <Tag bordered={false} style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                {ev.semesterCode}
+              </Tag>
+            ) : null}
+            {ev.requireCheckOut ? (
+              <Tag color="warning" bordered={false} style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                2 lượt
+              </Tag>
+            ) : null}
+          </Space>
+          {ev.status === 'Rejected' && ev.rejectionReason ? (
+            <Text type="danger" style={{ display: 'block', fontSize: 11.5 }}>
+              Lý do từ chối: {ev.rejectionReason}
+            </Text>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      title: 'Thời gian & Địa điểm',
+      key: 'schedule',
+      width: 220,
+      render: (_, ev) => (
+        <div className="space-y-0.5 text-xs">
+          <div className="tabular-nums font-medium">{formatDateTime(ev.startTime)}</div>
+          <Text type="secondary" ellipsis style={{ display: 'block', maxWidth: 200, fontSize: 12 }}>
+            {ev.locationName}
+          </Text>
+        </div>
+      ),
+    },
+    {
+      title: 'Sức chứa',
+      key: 'capacity',
+      width: 150,
+      render: (_, ev) => (
+        <Space direction="vertical" size={4}>
+          <Text className="tabular-nums" style={{ fontSize: 12.5 }}>
+            SV: <strong>{ev.registeredCount}</strong>/{ev.maxCapacity}
+          </Text>
+          {(ev.vipCapacity ?? 0) > 0 ? (
+            <Tag
+              color="gold"
+              bordered={false}
+              icon={<CrownOutlined aria-hidden="true" />}
+              style={{ marginInlineEnd: 0, fontSize: 11 }}
+            >
+              VIP {ev.vipOccupiedCount ?? 0}/{ev.vipCapacity}
+            </Tag>
+          ) : null}
+        </Space>
+      ),
+    },
+    {
+      title: 'Phụ trách & Soát vé',
+      key: 'staff',
+      width: 190,
+      render: (_, ev) => {
+        const needsScanners = ev.status === 'Approved' && ev.assignedScannerCount === 0;
+        return (
+          <div className="space-y-1 text-xs">
+            <div className="flex items-center gap-1.5 font-medium">
+              <UserOutlined aria-hidden="true" style={{ color: token.colorPrimary }} />
+              <span className="truncate">{ev.managerName}</span>
+            </div>
+            <Tag
+              color={needsScanners ? 'warning' : 'success'}
+              bordered={false}
+              icon={<ScanOutlined aria-hidden="true" />}
+              style={{ marginInlineEnd: 0, fontSize: 11 }}
+            >
+              {needsScanners ? 'Chưa gán Soát vé' : `${ev.assignedScannerCount} Soát vé`}
+            </Tag>
+          </div>
+        );
+      },
+    },
+    {
+      title: 'Trạng thái',
+      dataIndex: 'status',
+      key: 'status',
+      width: 120,
+      render: (status: EventStatus) => {
+        const meta = STATUS_BADGE_META[status];
+        return <Badge status={meta.badgeStatus} text={getEventStatusLabel(status)} />;
+      },
+    },
+    {
+      title: 'Thao tác',
+      key: 'actions',
+      width: 210,
+      align: 'right',
+      render: (_, ev) => {
+        const isDraftOrRejected = ev.status === 'Draft' || ev.status === 'Rejected';
+        const isPending = ev.status === 'Pending';
+        const isApproved = ev.status === 'Approved';
+        const isCompleted = ev.status === 'Completed';
+        const isCancelled = ev.status === 'Cancelled';
+
+        const perms = ev.myEffectivePermissions;
+        const canEdit = isAdmin || !perms || hasEventPermission(perms, 'EditEvent');
+        const canManagePermissions =
+          isAdmin || !perms || hasEventPermission(perms, 'ManagePermissions');
+        const canProjectQr = isAdmin || !perms || hasEventPermission(perms, 'ProjectLiveQr');
+        const canManageRegs =
+          isAdmin || !perms || hasEventPermission(perms, 'ManageRegistrationsAndAppeals');
+        const canManageVip = isAdmin || !perms || hasEventPermission(perms, 'ManageVip');
+        const canOpenManageHub = canManageRegs || canManageVip || canManagePermissions;
+
+        let primaryAction: React.ReactNode = null;
+        if (isDraftOrRejected && canEdit) {
+          primaryAction = (
+            <Button
+              type="primary"
+              size="small"
+              icon={<SendOutlined aria-hidden="true" />}
+              loading={submittingId === ev.id}
+              onClick={() => void handleSubmitForApproval(ev)}
+            >
+              Gửi duyệt
+            </Button>
+          );
+        } else if (isApproved && canOpenManageHub) {
+          primaryAction = (
+            <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
+              <Button type="primary" size="small" icon={<TeamOutlined aria-hidden="true" />}>
+                Điều hành
+              </Button>
+            </Link>
+          );
+        } else if (isCompleted && canManageRegs) {
+          primaryAction = (
+            <Button
+              type="primary"
+              size="small"
+              icon={<DownloadOutlined aria-hidden="true" />}
+              onClick={() => void handleExportExcel(ev.id, ev.title)}
+            >
+              Xuất ĐRL
+            </Button>
+          );
+        } else if (canOpenManageHub) {
+          primaryAction = (
+            <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
+              <Button size="small" icon={<TeamOutlined aria-hidden="true" />}>
+                Quản lý
+              </Button>
+            </Link>
+          );
+        }
+
+        const menuItems: MenuProps['items'] = [];
+
+        if (isApproved && canProjectQr) {
+          menuItems.push({
+            key: 'live-qr',
+            icon: <QrcodeOutlined aria-hidden="true" />,
+            label: <Link to={`${routePrefix}/events/${ev.id}/live-qr`}>Chiếu QR Hội trường</Link>,
+          });
+        }
+        if ((isCompleted || isPending) && canOpenManageHub) {
+          menuItems.push({
+            key: 'manage',
+            icon: <TeamOutlined aria-hidden="true" />,
+            label: (
+              <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
+                Trung tâm Điều hành &amp; Phân quyền
+              </Link>
+            ),
+          });
+        }
+        if (!isCancelled && !isCompleted && canManagePermissions) {
+          menuItems.push({
+            key: 'assign-scanners',
+            icon: <ScanOutlined aria-hidden="true" />,
+            label: `Phân công Soát vé (${ev.assignedScannerCount})`,
+            onClick: () => void openScannerAssignModal(ev),
+          });
+        }
+        if ((isDraftOrRejected || isPending || isApproved) && canEdit) {
+          menuItems.push({
+            key: 'edit',
+            icon: <EditOutlined aria-hidden="true" />,
+            label: 'Chỉnh sửa sự kiện',
+            onClick: () => void openEditDrawer(ev.id),
+          });
+        }
+        if (isApproved && canManageRegs) {
+          menuItems.push({
+            key: 'export-excel',
+            icon: <DownloadOutlined aria-hidden="true" />,
+            label: 'Xuất Excel ĐRL',
+            onClick: () => void handleExportExcel(ev.id, ev.title),
+          });
+        }
+        if (isApproved || isCompleted) {
+          menuItems.push({
+            key: 'preview-student',
+            icon: <ExportOutlined aria-hidden="true" />,
+            label: <Link to={`/events/${ev.id}`}>Xem trên Cổng SV</Link>,
+          });
+        }
+        if ((isDraftOrRejected || isPending || isApproved) && canEdit) {
+          menuItems.push({ type: 'divider' });
+          menuItems.push({
+            key: 'cancel',
+            icon: <StopOutlined aria-hidden="true" />,
+            label: isPending ? 'Hủy đề xuất' : 'Hủy sự kiện',
+            danger: true,
+            onClick: () => {
+              setCancelTarget(ev);
+              cancelForm.resetFields();
+            },
+          });
+        }
+
+        return (
+          <Space size={6}>
+            {primaryAction}
+            {menuItems.length > 0 ? (
+              <Dropdown menu={{ items: menuItems }} trigger={['click']} placement="bottomRight">
+                <Button
+                  size="small"
+                  aria-label={`Thêm thao tác cho ${ev.title}`}
+                  icon={<EllipsisOutlined aria-hidden="true" />}
+                />
+              </Dropdown>
+            ) : null}
+          </Space>
+        );
+      },
+    },
+  ];
+
   return (
     <div className="space-y-5">
+      {/* Page Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#181512] dark:text-white">
+          <Title level={3} style={{ margin: 0, fontWeight: 700 }}>
             {isAdmin ? 'Quản lý & Phân công Sự kiện' : 'Sự kiện phụ trách'}
-          </h1>
-          <p className="text-sm text-[#7A7068] dark:text-[#9C9289]">
+          </Title>
+          <Text type="secondary" style={{ fontSize: 13.5 }}>
             {isAdmin
-              ? 'Tạo sự kiện cấp Trường/Khoa, phân công Chủ nhiệm Sự kiện, bố trí Người Soát Vé và xuất báo cáo ĐRL.'
-              : 'Quản lý các sự kiện được phân công, phân công Người Soát Vé, chiếu QR động 30s và xuất Excel ĐRL.'}
-          </p>
+              ? 'Tạo sự kiện cấp Trường / Khoa, phân công Chủ nhiệm Sự kiện, bố trí Người Soát Vé và xuất báo cáo ĐRL.'
+              : 'Quản lý sự kiện được phân công, bố trí Người Soát Vé, chiếu QR động 30s và xuất báo cáo ĐRL.'}
+          </Text>
         </div>
-        <Button onClick={openCreateModal}>
-          <CalendarPlus className="h-4 w-4" />
+
+        <Button
+          type="primary"
+          icon={<PlusOutlined aria-hidden="true" />}
+          onClick={openCreateDrawer}
+        >
           {isAdmin ? 'Tạo & Phân công sự kiện' : 'Đề xuất sự kiện mới'}
         </Button>
       </div>
 
-      {/* Search & Status Filters */}
-      <Card className="space-y-3 p-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1 sm:max-w-md">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#8A8078] dark:text-[#8E847C]" />
-            <input
-              type="text"
+      {/* Filter Bar */}
+      <Card size="small" styles={{ body: { padding: 14 } }}>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Input.Search
+              allowClear
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Tìm theo tên sự kiện, Khoa hoặc Chủ nhiệm..."
-              className="w-full rounded-xl border border-[#E2DAD1] bg-white py-2 pl-9 pr-3 text-sm text-[#181512] focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 dark:border-[#38322D] dark:bg-[#211E1B] dark:text-[#FAF6F3]"
+              style={{ maxWidth: 380 }}
+            />
+            {searchInput || statusFilter !== 'ALL' ? (
+              <Button
+                type="link"
+                size="small"
+                onClick={() => {
+                  setSearchInput('');
+                  setStatusFilter('ALL');
+                }}
+              >
+                Xóa bộ lọc ({filteredEvents.length}/{events.length})
+              </Button>
+            ) : null}
+          </div>
+
+          <div className="overflow-x-auto pb-0.5">
+            <Segmented<StatusFilterKey>
+              value={statusFilter}
+              onChange={(val) => setStatusFilter(val)}
+              options={statusSegmentOptions}
             />
           </div>
-          {(searchInput || statusFilter !== 'ALL') && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchInput('');
-                setStatusFilter('ALL');
-              }}
-              className="self-start text-xs font-medium text-brand-600 hover:underline dark:text-brand-400 sm:self-auto"
-            >
-              Xóa bộ lọc ({filteredEvents.length}/{events.length})
-            </button>
-          )}
-        </div>
-
-        <div className="flex flex-wrap gap-1.5">
-          {statusFilterOrder.map((st) => {
-            const count = countByStatus[st] ?? 0;
-            const active = statusFilter === st;
-            return (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setStatusFilter(st)}
-                className={cn(
-                  'cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
-                  active
-                    ? 'bg-brand-600 text-white shadow-sm'
-                    : 'bg-[#F3EFEA] text-[#5C534D] hover:bg-[#E7E0D8] dark:bg-[#211E1B] dark:text-[#C7BEB6] dark:hover:bg-[#2A2622]'
-                )}
-              >
-                {statusLabels[st]} ({count})
-              </button>
-            );
-          })}
         </div>
       </Card>
 
-      {loading ? (
-        <SkeletonRow variant="card" count={4} />
-      ) : filteredEvents.length === 0 ? (
-        <Card className="text-center text-sm text-[#7A7068] dark:text-[#9C9289]">
-          {events.length === 0
-            ? 'Chưa có sự kiện nào được phân công hoặc khởi tạo.'
-            : 'Không tìm thấy sự kiện nào khớp với bộ lọc hiện tại.'}
-        </Card>
-      ) : (
-        <div className="space-y-3">
-          {filteredEvents.map((ev) => {
-            const isDraftOrRejected = ev.status === 'Draft' || ev.status === 'Rejected';
-            const isPending = ev.status === 'Pending';
-            const isApproved = ev.status === 'Approved';
-            const isCompleted = ev.status === 'Completed';
-            const isCancelled = ev.status === 'Cancelled';
-            const perms = ev.myEffectivePermissions;
-            const canEdit = isAdmin || !perms || hasEventPermission(perms, 'EditEvent');
-            const canManagePermissions =
-              isAdmin || !perms || hasEventPermission(perms, 'ManagePermissions');
-            const canProjectQr = isAdmin || !perms || hasEventPermission(perms, 'ProjectLiveQr');
-            const canManageRegs =
-              isAdmin || !perms || hasEventPermission(perms, 'ManageRegistrationsAndAppeals');
-            const canManageVip = isAdmin || !perms || hasEventPermission(perms, 'ManageVip');
-            const canOpenManageHub = canManageRegs || canManageVip || canManagePermissions;
-            const hasOverflowMenu =
-              !isCancelled &&
-              ((isApproved && (canEdit || canManageRegs)) ||
-                ((isDraftOrRejected || isPending) && canManagePermissions) ||
-                isApproved ||
-                isCompleted ||
-                ((isDraftOrRejected || isPending || isApproved) && canEdit));
-            const isMenuOpen = openMenuId === ev.id;
-            const needsScanners = isApproved && ev.assignedScannerCount === 0;
+      {/* Enterprise Data Table */}
+      <Card styles={{ body: { padding: 0 } }}>
+        <Table<EventSummary>
+          rowKey="id"
+          loading={loading}
+          columns={columns}
+          dataSource={filteredEvents}
+          pagination={
+            filteredEvents.length > 10
+              ? {
+                  pageSize: 10,
+                  showSizeChanger: false,
+                  showTotal: (t, r) => `${r[0]}–${r[1]} / ${t} sự kiện`,
+                }
+              : false
+          }
+          scroll={{ x: 960 }}
+          size="middle"
+          locale={{
+            emptyText: (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={
+                  events.length === 0
+                    ? 'Chưa có sự kiện nào được phân công hoặc khởi tạo.'
+                    : 'Không tìm thấy sự kiện nào khớp với bộ lọc hiện tại.'
+                }
+              />
+            ),
+          }}
+        />
+      </Card>
 
-            return (
-              <Card
-                key={ev.id}
-                className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between"
+      {/* Create / Edit Event Drawer (720px) — keeps E2E input[type="text"] order: 0=title, 1=locationName */}
+      <Drawer
+        open={drawerOpen}
+        onClose={() => {
+          if (!saving) setDrawerOpen(false);
+        }}
+        width={720}
+        destroyOnClose
+        maskClosable={!saving}
+        title={editingId ? 'Chỉnh sửa sự kiện' : 'Tạo sự kiện mới'}
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button disabled={saving} onClick={() => setDrawerOpen(false)}>
+              Đóng
+            </Button>
+            {!editingId ? (
+              <Button
+                icon={<FileTextOutlined aria-hidden="true" />}
+                loading={saving && saveAsDraftRef.current}
+                disabled={saving}
+                onClick={() => {
+                  saveAsDraftRef.current = true;
+                  eventForm.submit();
+                }}
               >
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone={statusTone[ev.status]}>{getEventStatusLabel(ev.status)}</Badge>
-                    <Badge tone="brand">+{ev.drlPoints} ĐRL</Badge>
-                    {(ev.vipCapacity ?? 0) > 0 && (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300">
-                        <Crown className="h-3 w-3 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-                        VIP: {ev.vipOccupiedCount ?? 0}/{ev.vipCapacity} ghế
-                      </span>
-                    )}
-                    {ev.semesterCode && <Badge tone="neutral">{ev.semesterCode}</Badge>}
-                    {ev.requireCheckOut && <Badge tone="warning">Điểm danh 2 lượt</Badge>}
-                    <span className="text-xs font-medium text-[#7A7068] dark:text-[#9C9289]">
-                      {ev.facultyName}
-                    </span>
-                  </div>
-                  <h2 className="text-base font-bold text-[#181512] dark:text-white">{ev.title}</h2>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#5C534D] dark:text-[#9C9289]">
-                    <span>
-                      {formatDateTime(ev.startTime)} · {ev.locationName} · {ev.registeredCount}/
-                      {ev.maxCapacity} chỗ
-                    </span>
-                    <span className="inline-flex items-center gap-1 font-semibold text-[#181512] dark:text-[#E4DDD7]">
-                      <UserCheck className="h-3.5 w-3.5 text-[#F36F21]" aria-hidden="true" />
-                      Chủ nhiệm: {ev.managerName}
-                    </span>
-                    <span
-                      className={cn(
-                        'inline-flex items-center gap-1 font-medium',
-                        needsScanners
-                          ? 'font-semibold text-[#D8530A] dark:text-[#FF944D]'
-                          : 'text-emerald-700 dark:text-emerald-400'
-                      )}
-                    >
-                      <ScanLine className="h-3.5 w-3.5" aria-hidden="true" />
-                      {needsScanners
-                        ? 'Chưa gán Người Soát Vé'
-                        : `${ev.assignedScannerCount} Người Soát Vé`}
-                    </span>
-                  </div>
-                  {ev.status === 'Rejected' && ev.rejectionReason && (
-                    <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
-                      Lý do từ chối: {ev.rejectionReason}
-                    </p>
-                  )}
-                </div>
+                Lưu bản nháp
+              </Button>
+            ) : null}
+            <Button
+              type="primary"
+              loading={saving && !saveAsDraftRef.current}
+              disabled={saving}
+              onClick={() => {
+                saveAsDraftRef.current = false;
+                eventForm.submit();
+              }}
+            >
+              {editingId
+                ? 'Lưu thay đổi'
+                : isAdmin
+                  ? 'Tạo & Công bố ngay'
+                  : 'Gửi đề xuất phê duyệt'}
+            </Button>
+          </div>
+        }
+      >
+        <Form<EventDrawerFormValues>
+          form={eventForm}
+          layout="vertical"
+          requiredMark="optional"
+          onFinish={(values) => void handleSubmitEvent(values)}
+        >
+          {/* input[type="text"] #0: Event Title */}
+          <Form.Item
+            name="title"
+            label="Tên sự kiện"
+            rules={[{ required: true, message: 'Vui lòng nhập tên sự kiện.' }]}
+          >
+            <Input type="text" placeholder="VD: Hội thảo AI & Kỹ nghệ Phần mềm DNU 2026" />
+          </Form.Item>
 
-                {/* Action Hierarchy: 1 Primary CTA + max 1-2 Secondary + Overflow Menu */}
-                <div className="flex shrink-0 flex-wrap items-center gap-2">
-                  {/* Draft / Rejected */}
-                  {isDraftOrRejected && canEdit && (
-                    <>
-                      <Button
-                        size="sm"
-                        disabled={submittingId === ev.id}
-                        onClick={() => void handleSubmitForApproval(ev)}
-                      >
-                        <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                        {submittingId === ev.id ? 'Đang gửi...' : 'Gửi duyệt'}
-                      </Button>
-                      <Button variant="outline" size="sm" onClick={() => void openEditModal(ev.id)}>
-                        <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                        Chỉnh sửa
-                      </Button>
-                    </>
-                  )}
+          {/* textarea #0: Event Description */}
+          <Form.Item
+            name="description"
+            label="Mô tả chi tiết"
+            rules={[{ required: true, message: 'Vui lòng nhập mô tả sự kiện.' }]}
+          >
+            <Input.TextArea
+              rows={3}
+              placeholder="Nội dung chương trình, đối tượng tham dự, diễn giả và yêu cầu..."
+            />
+          </Form.Item>
 
-                  {/* Pending */}
-                  {isPending && (
-                    <>
-                      {canEdit && (
-                        <Button variant="outline" size="sm" onClick={() => void openEditModal(ev.id)}>
-                          <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                          Chỉnh sửa đề xuất
-                        </Button>
-                      )}
-                      {canOpenManageHub && (
-                        <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
-                          <Button variant="outline" size="sm">
-                            <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                            Danh sách & Khảo sát
-                          </Button>
-                        </Link>
-                      )}
-                    </>
-                  )}
+          {/* input[type="text"] #1: Location Name */}
+          <Row gutter={12}>
+            <Col xs={24} sm={16}>
+              <Form.Item
+                name="locationName"
+                label="Địa điểm / Hội trường"
+                rules={[{ required: true, message: 'Vui lòng nhập địa điểm tổ chức.' }]}
+              >
+                <Input type="text" placeholder="Hội trường GD1 — Số 1 Phố Xốm, Hà Đông" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={8}>
+              <Form.Item
+                name="checkInRadiusMeters"
+                label="Bán kính GPS (m)"
+                rules={[{ required: true, message: 'Nhập bán kính.' }]}
+              >
+                <InputNumber min={10} max={5000} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+          </Row>
 
-                  {/* Approved */}
-                  {isApproved && (
-                    <>
-                      {canProjectQr && (
-                        <Link to={`${routePrefix}/events/${ev.id}/live-qr`}>
-                          <Button size="sm">
-                            <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
-                            Chiếu QR Hội trường
-                          </Button>
-                        </Link>
-                      )}
-                      {canOpenManageHub && (
-                        <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
-                          <Button variant="outline" size="sm">
-                            <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                            Danh sách & Điểm danh ({ev.registeredCount})
-                          </Button>
-                        </Link>
-                      )}
-                      {canManagePermissions && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => void openScannerAssignModal(ev)}
-                          className={cn(
-                            needsScanners &&
-                              'border-[#F36F21]/50 bg-[#FFF5EE] text-[#B84308] hover:bg-[#FDEEE3] dark:border-[#F36F21]/50 dark:bg-[#F36F21]/15 dark:text-[#FF944D] dark:hover:bg-[#F36F21]/25'
-                          )}
-                        >
-                          <ScanLine className="h-3.5 w-3.5 text-[#F36F21]" aria-hidden="true" />
-                          Phân công Soát vé ({ev.assignedScannerCount})
-                        </Button>
-                      )}
-                    </>
-                  )}
+          <Row gutter={12}>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="facultyId"
+                label="Khoa / Đơn vị chủ trì"
+                rules={[{ required: true, message: 'Vui lòng chọn Khoa / Đơn vị.' }]}
+              >
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="Chọn Khoa / Đơn vị"
+                  options={faculties.map((f) => ({
+                    value: f.id,
+                    label: `${f.code} — ${f.name}`,
+                  }))}
+                />
+              </Form.Item>
+            </Col>
 
-                  {/* Completed */}
-                  {isCompleted && (
-                    <>
-                      {canManageRegs && (
-                        <Button size="sm" onClick={() => void handleExportExcel(ev.id, ev.title)}>
-                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                          Xuất Excel ĐRL
-                        </Button>
-                      )}
-                      {canOpenManageHub && (
-                        <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
-                          <Button variant="outline" size="sm">
-                            <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                            Kết quả & Khảo sát
-                          </Button>
-                        </Link>
-                      )}
-                    </>
-                  )}
+            {isAdmin ? (
+              <Col xs={24} sm={12}>
+                <Form.Item
+                  name="managerUserId"
+                  label="Phân công Chủ nhiệm Sự kiện"
+                  rules={[{ required: true, message: 'Vui lòng chọn Chủ nhiệm Sự kiện.' }]}
+                >
+                  <Select
+                    showSearch
+                    optionFilterProp="label"
+                    placeholder="Chọn Chủ nhiệm Sự kiện"
+                    options={assignableManagers.map((m) => ({
+                      value: m.id,
+                      label: `${m.fullName} (${m.facultyName || m.email})`,
+                    }))}
+                  />
+                </Form.Item>
+              </Col>
+            ) : null}
 
-                  {/* Cancelled */}
-                  {isCancelled && canOpenManageHub && (
-                    <Link to={`${routePrefix}/events/${ev.id}/registrations`}>
-                      <Button variant="outline" size="sm">
-                        <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                        Xem lịch sử đăng ký
-                      </Button>
-                    </Link>
-                  )}
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="drlCategoryId"
+                label="Tiêu chí ĐRL"
+                rules={[{ required: true, message: 'Vui lòng chọn tiêu chí ĐRL.' }]}
+              >
+                <Select
+                  placeholder="Chọn tiêu chí ĐRL"
+                  options={categories.map((c) => ({
+                    value: c.id,
+                    label: `${c.code} — ${c.name} (Tối đa ${c.maxPoints}đ)`,
+                  }))}
+                />
+              </Form.Item>
+            </Col>
 
-                  {/* Overflow Menu ("⋯ Thao tác") */}
-                  {hasOverflowMenu && (
-                    <div data-event-action-menu className="relative">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-haspopup="menu"
-                        aria-expanded={isMenuOpen}
-                        aria-label={`Thêm thao tác cho ${ev.title}`}
-                        onClick={() => setOpenMenuId((prev) => (prev === ev.id ? null : ev.id))}
-                        className="px-2.5"
-                      >
-                        <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-                        <span className="hidden sm:inline">Thao tác</span>
-                      </Button>
+            <Col xs={24} sm={12}>
+              <Form.Item name="semesterId" label="Học kỳ ĐRL">
+                <Select
+                  allowClear
+                  placeholder="Tự động theo ngày bắt đầu"
+                  options={semesters.map((s) => ({
+                    value: s.id,
+                    disabled: s.isLocked,
+                    label: `${s.code} — ${s.name}${s.isCurrent ? ' (Hiện tại)' : ''}${s.isLocked ? ' [Đã chốt sổ]' : ''}`,
+                  }))}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
 
-                      {isMenuOpen && (
-                        <div
-                          role="menu"
-                          className="absolute right-0 top-10 z-30 w-56 rounded-2xl border border-[#EFEAE4] bg-white p-1.5 shadow-xl dark:border-[#2B2623] dark:bg-[#1B1917]"
-                        >
-                          {isApproved && (
-                            <>
-                              {canEdit && (
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    void openEditModal(ev.id);
-                                  }}
-                                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#3F3832] transition-colors hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C] dark:hover:text-[#FAF6F3]"
-                                >
-                                  <Edit3 className="h-3.5 w-3.5 text-[#7A7068]" aria-hidden="true" />
-                                  Chỉnh sửa sự kiện
-                                </button>
-                              )}
-                              {canManageRegs && (
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    void handleExportExcel(ev.id, ev.title);
-                                  }}
-                                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#3F3832] transition-colors hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C] dark:hover:text-[#FAF6F3]"
-                                >
-                                  <Download className="h-3.5 w-3.5 text-[#7A7068]" aria-hidden="true" />
-                                  Xuất Excel ĐRL
-                                </button>
-                              )}
-                            </>
-                          )}
+          <Row gutter={12}>
+            <Col xs={24} sm={8}>
+              <Form.Item
+                name="startTime"
+                label="Thời gian bắt đầu"
+                rules={[{ required: true, message: 'Chọn giờ bắt đầu.' }]}
+              >
+                <DatePicker
+                  showTime={{ format: 'HH:mm' }}
+                  format="DD/MM/YYYY HH:mm"
+                  style={{ width: '100%' }}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={8}>
+              <Form.Item
+                name="endTime"
+                label="Thời gian kết thúc"
+                rules={[{ required: true, message: 'Chọn giờ kết thúc.' }]}
+              >
+                <DatePicker
+                  showTime={{ format: 'HH:mm' }}
+                  format="DD/MM/YYYY HH:mm"
+                  style={{ width: '100%' }}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={8}>
+              <Form.Item
+                name="registrationDeadline"
+                label="Hạn đăng ký"
+                rules={[{ required: true, message: 'Chọn hạn đăng ký.' }]}
+              >
+                <DatePicker
+                  showTime={{ format: 'HH:mm' }}
+                  format="DD/MM/YYYY HH:mm"
+                  style={{ width: '100%' }}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
 
-                          {(isDraftOrRejected || isPending) && canManagePermissions && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                void openScannerAssignModal(ev);
-                              }}
-                              className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#3F3832] transition-colors hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C] dark:hover:text-[#FAF6F3]"
-                            >
-                              <ScanLine className="h-3.5 w-3.5 text-[#F36F21]" aria-hidden="true" />
-                              Phân công Người soát vé
-                            </button>
-                          )}
+          <Row gutter={12}>
+            <Col xs={24} sm={8}>
+              <Form.Item
+                name="maxCapacity"
+                label="Sức chứa Sinh viên"
+                rules={[{ required: true, message: 'Nhập sức chứa.' }]}
+              >
+                <InputNumber min={1} max={10000} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={8}>
+              <Form.Item
+                name="vipCapacity"
+                label="Quỹ ghế VIP / Đại biểu"
+                extra="Nhập 0 nếu không tách khu VIP"
+              >
+                <InputNumber min={0} max={500} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={8}>
+              <Form.Item
+                name="drlPoints"
+                label="Điểm ĐRL"
+                rules={[{ required: true, message: 'Nhập điểm ĐRL.' }]}
+              >
+                <InputNumber min={0} max={100} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+          </Row>
 
-                          {(isApproved || isCompleted) && (
-                            <Link
-                              to={`/events/${ev.id}`}
-                              role="menuitem"
-                              onClick={() => setOpenMenuId(null)}
-                              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#3F3832] transition-colors hover:bg-[#FAF7F4] hover:text-[#181512] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C] dark:hover:text-[#FAF6F3]"
-                            >
-                              <ExternalLink className="h-3.5 w-3.5 text-[#7A7068]" aria-hidden="true" />
-                              Xem trên Cổng SV
-                            </Link>
-                          )}
+          {assignableScanners.length > 0 ? (
+            <Form.Item name="scannerUserIds" label="Bố trí Người Soát Vé tại cổng hội trường">
+              <Select
+                mode="multiple"
+                allowClear
+                optionFilterProp="label"
+                placeholder="Chọn nhân sự soát vé QR"
+                options={assignableScanners.map((sc) => ({
+                  value: sc.id,
+                  label: `${sc.fullName}${sc.studentCode ? ` (${sc.studentCode})` : ''}`,
+                }))}
+              />
+            </Form.Item>
+          ) : null}
 
-                          {(isDraftOrRejected || isPending || isApproved) && canEdit && (
-                            <>
-                              <div className="my-1 border-t border-[#EFEAE4] dark:border-[#2B2623]" />
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  setCancelTarget(ev);
-                                  setCancelReason('');
-                                }}
-                                className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
-                              >
-                                <Ban className="h-3.5 w-3.5" aria-hidden="true" />
-                                {isPending ? 'Hủy đề xuất' : 'Hủy sự kiện'}
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </Card>
-            );
-          })}
-        </div>
-      )}
+          <Divider orientation="left" plain style={{ marginBlock: 12 }}>
+            <Text type="secondary" style={{ fontSize: 12.5 }}>
+              Tọa độ GPS &amp; Bản đồ điểm danh
+            </Text>
+          </Divider>
+
+          <div className="mb-4 space-y-3">
+            <EventLocationMap
+              latitude={watchedLat != null ? Number(watchedLat) : null}
+              longitude={watchedLng != null ? Number(watchedLng) : null}
+              radiusMeters={Number(watchedRadius) || 150}
+              locationName={watchedLocationName || 'Địa điểm sự kiện'}
+              editable
+              showLocateButton
+              onLocationChange={handleMapLocationChange}
+              heightClass="h-56"
+            />
+            <Row gutter={12}>
+              <Col xs={12}>
+                <Form.Item name="latitude" label="Vĩ độ (Latitude)" style={{ marginBottom: 0 }}>
+                  <InputNumber step={0.0001} style={{ width: '100%' }} />
+                </Form.Item>
+              </Col>
+              <Col xs={12}>
+                <Form.Item name="longitude" label="Kinh độ (Longitude)" style={{ marginBottom: 0 }}>
+                  <InputNumber step={0.0001} style={{ width: '100%' }} />
+                </Form.Item>
+              </Col>
+            </Row>
+          </div>
+
+          <Row gutter={12} align="bottom">
+            <Col xs={24} sm={16}>
+              <Form.Item name="posterUrl" label="Ảnh bìa sự kiện (Đường dẫn hoặc Tải ảnh)">
+                <Space.Compact style={{ width: '100%' }}>
+                  <Input
+                    type="text"
+                    placeholder="/assets/dnu/real/hoi-thao-cntt-ai.jpg"
+                  />
+                  <Button
+                    icon={<UploadOutlined aria-hidden="true" />}
+                    loading={uploadingPoster}
+                    onClick={() => posterInputRef.current?.click()}
+                  >
+                    Tải ảnh
+                  </Button>
+                </Space.Compact>
+              </Form.Item>
+              <input
+                ref={posterInputRef}
+                type="file"
+                accept=".jpg,.jpeg,.png,.webp"
+                className="hidden"
+                onChange={(e) => void handlePosterFileChange(e)}
+              />
+            </Col>
+            <Col xs={24} sm={8}>
+              <Form.Item
+                name="requireCheckOut"
+                label="Điểm danh 2 lượt"
+                valuePropName="checked"
+              >
+                <Switch checkedChildren="Vào & Ra" unCheckedChildren="Chỉ vào" />
+              </Form.Item>
+            </Col>
+          </Row>
+        </Form>
+      </Drawer>
 
       {/* Quick Assign TicketScanners Modal */}
-      {scannerModalEvent && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#11100E]/65 p-4"
-          onClick={() => {
-            if (!savingScanners) setScannerModalEvent(null);
-          }}
-        >
-          <form
-            role="dialog"
-            aria-modal="true"
-            aria-label="Phân công Người Soát Vé"
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleSaveScannerAssignments}
-            className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-2xl dark:border dark:border-[#2B2623] dark:bg-[#1B1917]"
-          >
-            <div className="flex items-center justify-between border-b border-[#EFEAE4] pb-3 dark:border-[#2B2623]">
-              <div>
-                <h2 className="text-lg font-bold text-[#181512] dark:text-[#FAF6F3]">
-                  Phân công Người Soát Vé
-                </h2>
-                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">
-                  {scannerModalEvent.title}
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={savingScanners}
-                onClick={() => setScannerModalEvent(null)}
-                className="rounded-lg p-1 text-[#7A7068] hover:bg-[#F3EFEA] dark:text-[#9C9289] dark:hover:bg-[#221F1C]"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {loadingScannerModal ? (
-              <SkeletonRow variant="card" count={2} />
-            ) : assignableScanners.length === 0 ? (
-              <p className="rounded-xl bg-[#F7F4F0] p-4 text-center text-xs text-[#7A7068] dark:bg-[#211E1B] dark:text-[#9C9289]">
-                Chưa có tài khoản Người Soát Vé đang hoạt động trong hệ thống.
-              </p>
-            ) : (
-              <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-                {assignableScanners.map((sc) => {
-                  const checked = selectedModalScannerIds.includes(sc.id);
-                  return (
-                    <label
-                      key={sc.id}
-                      className={cn(
-                        'flex cursor-pointer items-center justify-between gap-3 rounded-xl border p-3 transition-colors',
-                        checked
-                          ? 'border-[#F36F21] bg-[#FFF5EE] dark:border-[#F36F21]/60 dark:bg-[#F36F21]/14'
-                          : 'border-[#EFEAE4] bg-[#FAF7F4] hover:border-[#E2D6CA] dark:border-[#2B2623] dark:bg-[#211E1B]'
-                      )}
-                    >
-                      <div className="flex items-center gap-3">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleModalScanner(sc.id)}
-                          className="h-4 w-4 rounded border-[#E2DAD1] text-[#F36F21] focus:ring-[#F36F21]"
-                        />
-                        <div>
-                          <p className="text-sm font-semibold text-[#181512] dark:text-[#FAF6F3]">
-                            {sc.fullName}{' '}
-                            {sc.studentCode && (
-                              <span className="font-mono text-xs text-[#7A7068] dark:text-[#9C9289]">
-                                ({sc.studentCode})
-                              </span>
-                            )}
-                          </p>
-                          <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">{sc.email}</p>
-                        </div>
-                      </div>
-                      {checked && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#F36F21] px-2 py-0.5 text-[10px] font-bold text-white">
-                          <Check className="h-3 w-3" /> Được giao
-                        </span>
-                      )}
-                    </label>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="flex justify-end gap-2 border-t border-[#EFEAE4] pt-3 dark:border-[#2B2623]">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={savingScanners}
-                onClick={() => setScannerModalEvent(null)}
-              >
-                Đóng
-              </Button>
-              <Button type="submit" disabled={savingScanners || loadingScannerModal}>
-                {savingScanners
-                  ? 'Đang lưu...'
-                  : `Lưu phân công (${selectedModalScannerIds.length})`}
-              </Button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Create / Edit Event Modal */}
-      {modalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#11100E]/65 p-4"
-          onClick={() => {
-            if (!saving) setModalOpen(false);
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={editingId ? 'Chỉnh sửa sự kiện' : 'Tạo sự kiện mới'}
-            onClick={(e) => e.stopPropagation()}
-            className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl dark:border dark:border-[#2B2623] dark:bg-[#1B1917]"
-          >
-            <div className="mb-4 flex items-center justify-between border-b border-[#EFEAE4] pb-3 dark:border-[#2B2623]">
-              <h2 className="text-lg font-bold text-[#181512] dark:text-white">
-                {editingId ? 'Chỉnh sửa sự kiện' : 'Tạo sự kiện mới'}
-              </h2>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => setModalOpen(false)}
-                aria-label="Đóng"
-                className="rounded-lg p-1 text-[#7A7068] hover:bg-[#F3EFEA] dark:text-[#9C9289] dark:hover:bg-[#221F1C]"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                  Tên sự kiện *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={form.title}
-                  onChange={(e) => setForm({ ...form, title: e.target.value })}
-                  className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm text-[#181512] dark:border-[#38322D] dark:bg-[#211E1B] dark:text-[#FAF6F3]"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                  Mô tả chi tiết *
-                </label>
-                <textarea
-                  rows={3}
-                  required
-                  value={form.description}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm text-[#181512] dark:border-[#38322D] dark:bg-[#211E1B] dark:text-[#FAF6F3]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                    Khoa / Đơn vị chủ trì *
-                  </label>
-                  <select
-                    required
-                    value={form.facultyId}
-                    onChange={(e) => setForm({ ...form, facultyId: e.target.value })}
-                    className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm text-[#181512] dark:border-[#38322D] dark:bg-[#211E1B] dark:text-[#FAF6F3]"
-                  >
-                    {faculties.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.code} — {f.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {isAdmin && (
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                      Phân công Chủ nhiệm Sự kiện *
-                    </label>
-                    <select
-                      required
-                      value={form.managerUserId}
-                      onChange={(e) => setForm({ ...form, managerUserId: e.target.value })}
-                      className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm text-[#181512] dark:border-[#38322D] dark:bg-[#211E1B] dark:text-[#FAF6F3]"
-                    >
-                      <option value="">-- Chọn Chủ nhiệm Sự kiện --</option>
-                      {assignableManagers.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.fullName} ({m.facultyName || m.email})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                    Tiêu chí ĐRL *
-                  </label>
-                  <select
-                    required
-                    value={form.drlCategoryId}
-                    onChange={(e) => setForm({ ...form, drlCategoryId: e.target.value })}
-                    className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm text-[#181512] dark:border-[#38322D] dark:bg-[#211E1B] dark:text-[#FAF6F3]"
-                  >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.code} — {c.name} (Tối đa {c.maxPoints}đ)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                    Học kỳ ĐRL
-                  </label>
-                  <select
-                    value={form.semesterId}
-                    onChange={(e) => setForm({ ...form, semesterId: e.target.value })}
-                    className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm text-[#181512] dark:border-[#38322D] dark:bg-[#211E1B] dark:text-[#FAF6F3]"
-                  >
-                    <option value="">Tự động theo ngày bắt đầu</option>
-                    {semesters.map((s) => (
-                      <option key={s.id} value={s.id} disabled={s.isLocked && s.id !== form.semesterId}>
-                        {s.code} — {s.name}
-                        {s.isCurrent ? ' (Hiện tại)' : ''}
-                        {s.isLocked ? ' [Đã chốt sổ]' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Multi-select TicketScanners */}
-              {assignableScanners.length > 0 && (
-                <div className="space-y-2 rounded-xl border border-[#EFEAE4] bg-[#FAF7F4] p-3.5 dark:border-[#2B2623] dark:bg-[#211E1B]/70">
-                  <label className="flex items-center gap-1.5 text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">
-                    <ScanLine className="h-3.5 w-3.5 text-[#F36F21]" />
-                    Bố trí Người Soát Vé tại cổng hội trường ({form.scannerUserIds.length} đã chọn)
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    {assignableScanners.map((sc) => {
-                      const active = form.scannerUserIds.includes(sc.id);
-                      return (
-                        <button
-                          key={sc.id}
-                          type="button"
-                          onClick={() => toggleFormScanner(sc.id)}
-                          className={cn(
-                            'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
-                            active
-                              ? 'border-[#F36F21] bg-[#FDEEE3] text-[#E05A10] dark:border-[#F36F21]/60 dark:bg-[#F36F21]/20 dark:text-[#FF944D]'
-                              : 'border-[#E2DAD1] bg-white text-[#5C534D] hover:bg-[#FAF7F4] dark:border-[#38322D] dark:bg-[#1B1917] dark:text-[#C7BEB6]'
-                          )}
-                        >
-                          {active && <Check className="h-3.5 w-3.5" />}
-                          <span>{sc.fullName}</span>
-                          {sc.studentCode && <span className="opacity-70">({sc.studentCode})</span>}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                    Bắt đầu *
-                  </label>
-                  <input
-                    type="datetime-local"
-                    required
-                    value={form.startTime}
-                    onChange={(e) => setForm({ ...form, startTime: e.target.value })}
-                    className="w-full rounded-lg border border-[#E2DAD1] bg-white px-2.5 py-2 text-xs text-[#181512] dark:border-[#38322D] dark:bg-[#211E1B] dark:text-[#FAF6F3]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                    Kết thúc *
-                  </label>
-                  <input
-                    type="datetime-local"
-                    required
-                    value={form.endTime}
-                    onChange={(e) => setForm({ ...form, endTime: e.target.value })}
-                    className="w-full rounded-lg border border-[#E2DAD1] bg-white px-2.5 py-2 text-xs text-[#181512] dark:border-[#38322D] dark:bg-[#211E1B] dark:text-[#FAF6F3]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                    Hạn đăng ký *
-                  </label>
-                  <input
-                    type="datetime-local"
-                    required
-                    value={form.registrationDeadline}
-                    onChange={(e) => setForm({ ...form, registrationDeadline: e.target.value })}
-                    className="w-full rounded-lg border border-[#E2DAD1] bg-white px-2.5 py-2 text-xs text-[#181512] dark:border-[#38322D] dark:bg-[#211E1B] dark:text-[#FAF6F3]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                    Địa điểm / Hội trường *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={form.locationName}
-                    onChange={(e) => setForm({ ...form, locationName: e.target.value })}
-                    className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm text-[#181512] dark:border-[#38322D] dark:bg-[#211E1B] dark:text-[#FAF6F3]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                    Bán kính GPS (m)
-                  </label>
-                  <input
-                    type="number"
-                    min={10}
-                    max={5000}
-                    required
-                    value={form.checkInRadiusMeters}
-                    onChange={(e) => setForm({ ...form, checkInRadiusMeters: e.target.value })}
-                    className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm text-[#181512] dark:border-[#38322D] dark:bg-[#211E1B] dark:text-[#FAF6F3]"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-3 rounded-xl border border-[#EFEAE4] bg-[#FAF7F4] p-3.5 dark:border-[#38322D] dark:bg-[#211E1B]/70">
-                <EventLocationMap
-                  latitude={form.latitude ? Number(form.latitude) : null}
-                  longitude={form.longitude ? Number(form.longitude) : null}
-                  radiusMeters={Number(form.checkInRadiusMeters) || 150}
-                  locationName={form.locationName || 'Địa điểm sự kiện'}
-                  editable
-                  showLocateButton
-                  onLocationChange={handleMapLocationChange}
-                  heightClass="h-60"
-                />
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                      Vĩ độ (GPS)
-                    </label>
-                    <input
-                      type="number"
-                      step="any"
-                      value={form.latitude}
-                      onChange={(e) => setForm({ ...form, latitude: e.target.value })}
-                      className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm text-[#181512] dark:border-[#38322D] dark:bg-[#1B1917] dark:text-[#FAF6F3]"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                      Kinh độ (GPS)
-                    </label>
-                    <input
-                      type="number"
-                      step="any"
-                      value={form.longitude}
-                      onChange={(e) => setForm({ ...form, longitude: e.target.value })}
-                      className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm text-[#181512] dark:border-[#38322D] dark:bg-[#1B1917] dark:text-[#FAF6F3]"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                      Sức chứa Sinh viên *
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      required
-                      value={form.maxCapacity}
-                      onChange={(e) => setForm({ ...form, maxCapacity: e.target.value })}
-                      className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm text-[#181512] dark:border-[#38322D] dark:bg-[#1B1917] dark:text-[#FAF6F3]"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="event-vip-capacity-input"
-                      className="mb-1 flex items-center gap-1 text-xs font-semibold text-amber-800 dark:text-amber-300"
-                    >
-                      <Crown className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-                      Quỹ ghế Khách VIP / Đại biểu
-                    </label>
-                    <input
-                      id="event-vip-capacity-input"
-                      type="number"
-                      min={0}
-                      max={500}
-                      value={form.vipCapacity}
-                      onChange={(e) => setForm({ ...form, vipCapacity: e.target.value })}
-                      className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-[#181512] focus:border-amber-500 focus:outline-none dark:border-amber-600/50 dark:bg-[#1B1917] dark:text-[#FAF6F3]"
-                    />
-                    <p className="mt-1 text-[11px] leading-snug text-[#7A7068] dark:text-[#9C9289]">
-                      Tách riêng khỏi quỹ ghế sinh viên phổ thông (nhập 0 nếu không có khu VIP)
-                    </p>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                      Điểm ĐRL *
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      required
-                      value={form.drlPoints}
-                      onChange={(e) => setForm({ ...form, drlPoints: e.target.value })}
-                      className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm text-[#181512] dark:border-[#38322D] dark:bg-[#1B1917] dark:text-[#FAF6F3]"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#C7BEB6]">
-                    Ảnh bìa sự kiện (Đường dẫn hoặc Tải ảnh)
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={form.posterUrl}
-                      onChange={(e) => setForm({ ...form, posterUrl: e.target.value })}
-                      placeholder="/assets/dnu/real/hoi-thao-cntt-ai.jpg"
-                      className="flex-1 rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-xs text-[#181512] dark:border-[#38322D] dark:bg-[#211E1B] dark:text-[#FAF6F3]"
-                    />
-                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#E2DAD1] bg-[#FAF7F4] px-3 py-2 text-xs font-semibold text-[#3F3832] hover:bg-[#F3EFEA] dark:border-[#38322D] dark:bg-[#211E1B] dark:text-[#D5CCC4]">
-                      <Upload className="h-3.5 w-3.5" />
-                      {uploading ? 'Đang tải...' : 'Tải ảnh'}
-                      <input
-                        type="file"
-                        accept=".jpg,.jpeg,.png,.webp"
-                        className="hidden"
-                        onChange={handlePosterFileChange}
-                      />
-                    </label>
-                  </div>
-                </div>
-
-                <div className="flex items-end pb-1">
-                  <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">
-                    <input
-                      type="checkbox"
-                      checked={form.requireCheckOut}
-                      onChange={(e) => setForm({ ...form, requireCheckOut: e.target.checked })}
-                      className="h-4 w-4 rounded border-[#E2DAD1] text-[#F36F21]"
-                    />
-                    Yêu cầu điểm danh ra cuối sự kiện (2 lượt)
-                  </label>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap justify-end gap-2 border-t border-[#EFEAE4] pt-4 dark:border-[#2B2623]">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={saving}
-                  onClick={() => setModalOpen(false)}
-                >
-                  Đóng
-                </Button>
-                {!editingId && (
-                  <Button
-                    type="submit"
-                    variant="secondary"
-                    disabled={saving}
-                    onClick={() => {
-                      saveAsDraftRef.current = true;
-                    }}
-                  >
-                    <FileText className="h-4 w-4" />
-                    Lưu bản nháp
-                  </Button>
-                )}
-                <Button
-                  type="submit"
-                  disabled={saving}
-                  onClick={() => {
-                    saveAsDraftRef.current = false;
-                  }}
-                >
-                  {saving
-                    ? 'Đang lưu...'
-                    : editingId
-                      ? 'Lưu thay đổi'
-                      : isAdmin
-                        ? 'Tạo & Công bố ngay'
-                        : 'Gửi đề xuất phê duyệt'}
-                </Button>
-              </div>
-            </form>
+      <Modal
+        open={Boolean(scannerModalEvent)}
+        onCancel={() => {
+          if (!savingScanners) setScannerModalEvent(null);
+        }}
+        centered
+        width={520}
+        destroyOnClose
+        title={
+          <div className="leading-tight">
+            <div className="text-base font-bold">Phân công Người Soát Vé</div>
+            {scannerModalEvent ? (
+              <Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>
+                {scannerModalEvent.title}
+              </Text>
+            ) : null}
           </div>
-        </div>
-      )}
+        }
+        okText={`Lưu phân công (${selectedModalScannerIds.length})`}
+        cancelText="Đóng"
+        confirmLoading={savingScanners}
+        okButtonProps={{ disabled: loadingScannerModal }}
+        onOk={() => void handleSaveScannerAssignments()}
+      >
+        {loadingScannerModal ? (
+          <div className="flex justify-center py-8">
+            <Spin tip="Đang tải danh sách nhân sự soát vé..." />
+          </div>
+        ) : assignableScanners.length === 0 ? (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description="Chưa có tài khoản Người Soát Vé đang hoạt động trong hệ thống."
+          />
+        ) : (
+          <div className="space-y-3 pt-2">
+            <Input.Search
+              allowClear
+              placeholder="Tìm nhân sự theo tên, mã hoặc email..."
+              value={scannerSearch}
+              onChange={(e) => setScannerSearch(e.target.value)}
+            />
+            <div className="max-h-72 overflow-y-auto pr-1">
+              <Checkbox.Group
+                style={{ width: '100%' }}
+                value={selectedModalScannerIds}
+                onChange={(vals) => setSelectedModalScannerIds(vals as string[])}
+              >
+                <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                  {filteredModalScanners.map((sc) => (
+                    <div
+                      key={sc.id}
+                      className="rounded-lg px-3 py-2"
+                      style={{
+                        border: `1px solid ${token.colorBorderSecondary}`,
+                        background: selectedModalScannerIds.includes(sc.id)
+                          ? token.colorPrimaryBg
+                          : 'transparent',
+                      }}
+                    >
+                      <Checkbox value={sc.id}>
+                        <div className="leading-tight">
+                          <Text strong style={{ fontSize: 13 }}>
+                            {sc.fullName}
+                          </Text>
+                          {sc.studentCode ? (
+                            <Text type="secondary" code style={{ marginLeft: 6, fontSize: 11 }}>
+                              {sc.studentCode}
+                            </Text>
+                          ) : null}
+                          <Text type="secondary" style={{ display: 'block', fontSize: 11.5 }}>
+                            {sc.email}
+                          </Text>
+                        </div>
+                      </Checkbox>
+                    </div>
+                  ))}
+                </Space>
+              </Checkbox.Group>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Cancel Event Modal */}
-      {cancelTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#11100E]/65 p-4"
-          onClick={() => {
-            if (!cancelling) setCancelTarget(null);
-          }}
-        >
-          <form
-            role="dialog"
-            aria-modal="true"
-            aria-label="Hủy sự kiện"
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleCancelEventSubmit}
-            className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl dark:border dark:border-[#2B2623] dark:bg-[#1B1917]"
-          >
-            <h2 className="text-lg font-bold text-[#181512] dark:text-white">
-              Xác nhận hủy sự kiện
-            </h2>
-            <p className="text-xs text-[#5C534D] dark:text-[#C7BEB6]">
-              Hủy sự kiện <strong>{cancelTarget.title}</strong> sẽ hủy toàn bộ vé đã đăng ký mà không
-              trừ điểm uy tín của sinh viên, đồng thời gửi thông báo ngay.
-            </p>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">
-                Lý do hủy sự kiện (tối thiểu 10 ký tự) *
-              </label>
-              <textarea
-                rows={3}
-                required
-                minLength={10}
-                value={cancelReason}
-                onChange={(e) => setCancelReason(e.target.value)}
-                placeholder="VD: Thay đổi lịch thi học kỳ toàn trường, dời chương trình sang tháng sau..."
-                className="w-full rounded-xl border border-[#E2DAD1] bg-white px-3 py-2 text-sm text-[#181512] dark:border-[#38322D] dark:bg-[#161412] dark:text-[#FAF6F3]"
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={cancelling}
-                onClick={() => setCancelTarget(null)}
+      <Modal
+        open={Boolean(cancelTarget)}
+        onCancel={() => {
+          if (!cancelling) setCancelTarget(null);
+        }}
+        centered
+        width={480}
+        destroyOnClose
+        title="Xác nhận hủy sự kiện"
+        okText="Xác nhận hủy sự kiện"
+        cancelText="Đóng"
+        okButtonProps={{ danger: true, loading: cancelling }}
+        onOk={() => cancelForm.submit()}
+      >
+        {cancelTarget ? (
+          <div className="space-y-4 pt-2">
+            <Alert
+              type="warning"
+              showIcon
+              message={`Hủy sự kiện "${cancelTarget.title}"`}
+              description="Thao tác này sẽ hủy toàn bộ vé đã đăng ký mà không trừ điểm uy tín của sinh viên, đồng thời gửi thông báo ngay lập tức."
+            />
+
+            <Form<{ reason: string }>
+              form={cancelForm}
+              layout="vertical"
+              requiredMark={false}
+              onFinish={(vals) => void handleCancelEventFinish(vals)}
+            >
+              <Form.Item
+                name="reason"
+                label="Lý do hủy sự kiện (tối thiểu 10 ký tự)"
+                rules={[
+                  { required: true, message: 'Vui lòng nhập lý do hủy sự kiện.' },
+                  {
+                    validator: (_, val: string | undefined) =>
+                      !val || val.trim().length >= 10
+                        ? Promise.resolve()
+                        : Promise.reject(new Error('Lý do hủy sự kiện phải có ít nhất 10 ký tự.')),
+                  },
+                ]}
               >
-                Đóng
-              </Button>
-              <Button type="submit" variant="danger" disabled={cancelling}>
-                {cancelling ? 'Đang hủy...' : 'Xác nhận hủy sự kiện'}
-              </Button>
-            </div>
-          </form>
-        </div>
-      )}
+                <Input.TextArea
+                  rows={3}
+                  placeholder="VD: Thay đổi lịch thi học kỳ toàn trường, dời chương trình sang tháng sau..."
+                />
+              </Form.Item>
+            </Form>
+          </div>
+        ) : null}
+      </Modal>
     </div>
   );
 }

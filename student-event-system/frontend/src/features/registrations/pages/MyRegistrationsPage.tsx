@@ -1,46 +1,64 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Award, CalendarDays, Crown, FileCheck2, List, QrCode, ScanLine, Star, Trash2 } from 'lucide-react';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { ConfirmModal } from '@/components/ui/ConfirmModal';
+import {
+  BarsOutlined,
+  CalendarOutlined,
+  CrownOutlined,
+  DeleteOutlined,
+  EnvironmentOutlined,
+  FileProtectOutlined,
+  QrcodeOutlined,
+  SafetyCertificateOutlined,
+  ScanOutlined,
+  ScheduleOutlined,
+  StarOutlined,
+} from '@ant-design/icons';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Empty,
+  List,
+  Popconfirm,
+  Segmented,
+  Skeleton,
+  Space,
+  Tabs,
+  Tag,
+  Typography,
+  theme,
+} from 'antd';
+import type { TabsProps } from 'antd';
 import { CalendarDisplayEvent, EventCalendar } from '@/components/ui/EventCalendar';
-import { SkeletonRow } from '@/components/ui/Skeleton';
-import { registrationsApi } from '@/features/registrations/api';
-import { RegistrationItem, RegistrationStatus } from '@/features/registrations/types';
-import { TicketQrModal } from '@/features/registrations/components/TicketQrModal';
-import { FeedbackModal } from '@/features/certificates/components/FeedbackModal';
-import { certificatesApi } from '@/features/certificates/api';
 import { SubmitAppealModal } from '@/features/appeals/components/SubmitAppealModal';
+import { certificatesApi } from '@/features/certificates/api';
+import { FeedbackModal } from '@/features/certificates/components/FeedbackModal';
+import { registrationsApi } from '@/features/registrations/api';
+import { TicketQrModal } from '@/features/registrations/components/TicketQrModal';
+import { RegistrationItem, RegistrationStatus } from '@/features/registrations/types';
 import { toast } from '@/store/toastStore';
 import { formatDateTime } from '@/utils/formatDate';
-import { cn } from '@/utils/cn';
+
+const { Title, Text } = Typography;
 
 type TabKey = 'upcoming' | 'waitlist' | 'history';
 
 const APPEAL_WINDOW_MS = 72 * 60 * 60 * 1000;
 
-const statusTone: Record<RegistrationStatus, 'success' | 'warning' | 'neutral' | 'brand' | 'danger'> = {
-  Confirmed: 'success',
-  Waitlisted: 'warning',
-  Cancelled: 'neutral',
-  Attended: 'brand',
-  NoShow: 'danger',
-  Excused: 'brand',
-};
-
-const statusLabel: Record<RegistrationStatus, string> = {
-  Confirmed: 'Đã xác nhận',
-  Waitlisted: 'Danh sách chờ',
-  Cancelled: 'Đã hủy',
-  Attended: 'Đã tham dự',
-  NoShow: 'Vắng mặt',
-  Excused: 'Vắng có phép',
+const STATUS_META: Record<RegistrationStatus, { label: string; color: string }> = {
+  Confirmed: { label: 'Đã xác nhận', color: 'success' },
+  Waitlisted: { label: 'Danh sách chờ', color: 'warning' },
+  Cancelled: { label: 'Đã hủy', color: 'default' },
+  Attended: { label: 'Đã tham dự', color: 'blue' },
+  NoShow: { label: 'Vắng mặt', color: 'error' },
+  Excused: { label: 'Vắng có phép', color: 'orange' },
 };
 
 export function MyRegistrationsPage() {
   const navigate = useNavigate();
+  const { token } = theme.useToken();
+
   const [items, setItems] = useState<RegistrationItem[]>([]);
   const [activeTab, setActiveTab] = useState<TabKey>('upcoming');
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
@@ -48,10 +66,9 @@ export function MyRegistrationsPage() {
   const [qrTicket, setQrTicket] = useState<RegistrationItem | null>(null);
   const [feedbackReg, setFeedbackReg] = useState<RegistrationItem | null>(null);
   const [appealReg, setAppealReg] = useState<RegistrationItem | null>(null);
-  const [cancelTarget, setCancelTarget] = useState<RegistrationItem | null>(null);
-  const [cancelling, setCancelling] = useState(false);
+  const [cancellingEventId, setCancellingEventId] = useState<string | null>(null);
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       setItems(await registrationsApi.getMyRegistrations());
@@ -60,24 +77,22 @@ export function MyRegistrationsPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     void load();
-  }, []);
+  }, [load]);
 
-  async function handleConfirmCancel() {
-    if (!cancelTarget) return;
-    setCancelling(true);
+  async function handleCancelRegistration(reg: RegistrationItem) {
+    setCancellingEventId(reg.eventId);
     try {
-      await registrationsApi.cancel(cancelTarget.eventId);
+      await registrationsApi.cancel(reg.eventId);
       toast.success('Đã hủy đăng ký sự kiện.');
-      setCancelTarget(null);
       await load();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Không thể hủy đăng ký.');
     } finally {
-      setCancelling(false);
+      setCancellingEventId(null);
     }
   }
 
@@ -90,14 +105,24 @@ export function MyRegistrationsPage() {
     }
   }
 
-  const upcomingItems = items.filter((r) => r.status === 'Confirmed');
-  const waitlistItems = items.filter((r) => r.status === 'Waitlisted');
-  const historyItems = items.filter(
-    (r) =>
-      r.status === 'Attended' ||
-      r.status === 'Cancelled' ||
-      r.status === 'NoShow' ||
-      r.status === 'Excused'
+  const upcomingItems = useMemo(
+    () => items.filter((r) => r.status === 'Confirmed'),
+    [items]
+  );
+  const waitlistItems = useMemo(
+    () => items.filter((r) => r.status === 'Waitlisted'),
+    [items]
+  );
+  const historyItems = useMemo(
+    () =>
+      items.filter(
+        (r) =>
+          r.status === 'Attended' ||
+          r.status === 'Cancelled' ||
+          r.status === 'NoShow' ||
+          r.status === 'Excused'
+      ),
+    [items]
   );
 
   const visibleItems =
@@ -117,51 +142,111 @@ export function MyRegistrationsPage() {
         startTime: r.eventStartTime,
         endTime: r.eventEndTime,
         locationName: r.eventLocation,
-        badgeText: `${statusLabel[r.status]} · +${r.drlPoints} ĐRL`,
+        badgeText: `${STATUS_META[r.status].label} · +${r.drlPoints} ĐRL`,
         tone: r.status === 'Confirmed' || r.status === 'Attended' ? 'registered' : 'default',
       }));
   }, [items]);
 
-  if (loading) return <SkeletonRow variant="card" count={4} />;
+  const tabItems: TabsProps['items'] = [
+    {
+      key: 'upcoming',
+      label: (
+        <Space size={6}>
+          <button
+            type="button"
+            tabIndex={-1}
+            className="cursor-pointer border-0 bg-transparent p-0 font-inherit text-inherit"
+            onClick={() => setActiveTab('upcoming')}
+          >
+            Sắp diễn ra
+          </button>
+          <Badge
+            count={upcomingItems.length}
+            showZero
+            color={activeTab === 'upcoming' ? token.colorPrimary : token.colorTextQuaternary}
+          />
+        </Space>
+      ),
+    },
+    {
+      key: 'waitlist',
+      label: (
+        <Space size={6}>
+          <button
+            type="button"
+            tabIndex={-1}
+            className="cursor-pointer border-0 bg-transparent p-0 font-inherit text-inherit"
+            onClick={() => setActiveTab('waitlist')}
+          >
+            Danh sách chờ
+          </button>
+          <Badge
+            count={waitlistItems.length}
+            showZero
+            color={activeTab === 'waitlist' ? token.colorWarning : token.colorTextQuaternary}
+          />
+        </Space>
+      ),
+    },
+    {
+      key: 'history',
+      label: (
+        <Space size={6}>
+          <button
+            type="button"
+            tabIndex={-1}
+            className="cursor-pointer border-0 bg-transparent p-0 font-inherit text-inherit"
+            onClick={() => setActiveTab('history')}
+          >
+            Lịch sử
+          </button>
+          <Badge
+            count={historyItems.length}
+            showZero
+            color={activeTab === 'history' ? token.colorPrimary : token.colorTextQuaternary}
+          />
+        </Space>
+      ),
+    },
+  ];
+
+  if (loading) {
+    return (
+      <Card>
+        <Skeleton active paragraph={{ rows: 6 }} />
+      </Card>
+    );
+  }
 
   return (
     <div className="space-y-5">
+      {/* Page Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#181512] dark:text-white">Vé sự kiện của tôi</h1>
-          <p className="text-sm text-[#7A7068] dark:text-[#9C9289]">
+          <Title level={3} style={{ margin: 0, fontWeight: 700 }}>
+            Vé sự kiện của tôi
+          </Title>
+          <Text type="secondary" style={{ fontSize: 13.5 }}>
             Quản lý vé điện tử QR xuất trình tại cổng hội trường, vị trí hàng chờ và lịch sử tham dự.
-          </p>
+          </Text>
         </div>
 
-        <div className="inline-flex rounded-xl border border-[#EFEAE4] bg-white p-1 shadow-sm dark:border-[#38322D] dark:bg-[#1B1917]">
-          <button
-            type="button"
-            onClick={() => setViewMode('list')}
-            className={cn(
-              'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
-              viewMode === 'list'
-                ? 'bg-brand-600 text-white'
-                : 'text-[#5C534D] hover:bg-[#F3EFEA] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C]'
-            )}
-          >
-            <List className="h-3.5 w-3.5" />
-            Danh sách
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('calendar')}
-            className={cn(
-              'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
-              viewMode === 'calendar'
-                ? 'bg-brand-600 text-white'
-                : 'text-[#5C534D] hover:bg-[#F3EFEA] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C]'
-            )}
-          >
-            <CalendarDays className="h-3.5 w-3.5" />
-            Thời khóa biểu
-          </button>
-        </div>
+        <Segmented<'list' | 'calendar'>
+          value={viewMode}
+          onChange={(val) => setViewMode(val)}
+          options={[
+            {
+              value: 'list',
+              label: 'Danh sách',
+              icon: <BarsOutlined aria-hidden="true" />,
+            },
+            {
+              value: 'calendar',
+              label: 'Thời khóa biểu',
+              icon: <ScheduleOutlined aria-hidden="true" />,
+            },
+          ]}
+        />
       </div>
 
       {viewMode === 'calendar' ? (
@@ -172,38 +257,30 @@ export function MyRegistrationsPage() {
           showLegend={false}
         />
       ) : (
-        <>
-          <div className="flex gap-2 border-b border-[#EFEAE4] pb-2 dark:border-[#2B2623]">
-            {(
-              [
-                { key: 'upcoming', label: `Sắp tới (${upcomingItems.length})` },
-                { key: 'waitlist', label: `Hàng chờ (${waitlistItems.length})` },
-                { key: 'history', label: `Lịch sử (${historyItems.length})` },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setActiveTab(tab.key)}
-                className={cn(
-                  'cursor-pointer rounded-lg px-3.5 py-2 text-sm font-medium transition-colors',
-                  activeTab === tab.key
-                    ? 'bg-brand-600 text-white'
-                    : 'text-[#5C534D] hover:bg-[#F3EFEA] dark:text-[#C7BEB6] dark:hover:bg-[#221F1C]'
-                )}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+        <Card styles={{ body: { paddingTop: 6 } }}>
+          <Tabs
+            activeKey={activeTab}
+            onChange={(key) => setActiveTab(key as TabKey)}
+            items={tabItems}
+          />
 
           {visibleItems.length === 0 ? (
-            <Card className="text-center text-sm text-[#7A7068] dark:text-[#9C9289]">
-              Không có lượt đăng ký nào trong mục này.
-            </Card>
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description="Không có lượt đăng ký nào trong mục này."
+              style={{ marginBlock: 28 }}
+            >
+              <Link to="/events">
+                <Button type="primary">Khám phá sự kiện đang mở</Button>
+              </Link>
+            </Empty>
           ) : (
-            <div className="space-y-3">
-              {visibleItems.map((reg) => {
+            <List<RegistrationItem>
+              itemLayout="vertical"
+              dataSource={visibleItems}
+              renderItem={(reg) => {
+                const meta = STATUS_META[reg.status];
+                const isVip = reg.tier === 'Vip';
                 const noShowRefMs = new Date(reg.updatedAt || reg.eventEndTime).getTime();
                 const canSubmitAppeal =
                   reg.status === 'NoShow' &&
@@ -211,143 +288,205 @@ export function MyRegistrationsPage() {
                   Date.now() - noShowRefMs <= APPEAL_WINDOW_MS;
 
                 return (
-                  <Card
+                  <List.Item
                     key={reg.id}
-                    className={cn(
-                      'flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between',
-                      reg.tier === 'Vip' &&
-                        'border-amber-400/80 bg-gradient-to-r from-[#FFFDF7] to-white dark:border-amber-500/50 dark:from-amber-500/10 dark:to-[#1B1917]'
-                    )}
+                    style={{
+                      paddingBlock: 16,
+                      paddingInline: 4,
+                      borderBlockEnd: `1px solid ${token.colorBorderSecondary}`,
+                    }}
                   >
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge tone={statusTone[reg.status]}>{statusLabel[reg.status]}</Badge>
-                        {reg.tier === 'Vip' ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-500 to-[#F36F21] px-2.5 py-0.5 text-xs font-extrabold text-white shadow-sm">
-                            <Crown className="h-3 w-3 fill-amber-200" aria-hidden="true" />
-                            ★ VÉ ƯU TIÊN HẠNG VIP{reg.seatLabel ? ` · ${reg.seatLabel}` : ''}
-                          </span>
-                        ) : (
-                          <Badge tone="neutral">Vé Sinh viên Phổ thông</Badge>
-                        )}
-                        <Badge tone="brand">+{reg.drlPoints} ĐRL</Badge>
-                        {reg.ticketCode && (
-                          <span className="font-mono text-xs font-semibold text-[#5C534D] dark:text-[#C7BEB6]">
-                            {reg.ticketCode}
-                          </span>
-                        )}
-                        {reg.appealStatus === 'Pending' && (
-                          <Badge tone="warning">Đang chờ xét duyệt xin vắng</Badge>
-                        )}
-                        {reg.appealStatus === 'Approved' && (
-                          <Badge tone="success">Đã duyệt hoàn điểm uy tín</Badge>
-                        )}
-                        {reg.appealStatus === 'Rejected' && (
-                          <Badge tone="danger">Đơn xin vắng bị từ chối</Badge>
-                        )}
-                      </div>
-                      <h2 className="font-semibold text-[#181512] dark:text-white">{reg.eventTitle}</h2>
-                      <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">
-                        {formatDateTime(reg.eventStartTime)} · {reg.eventLocation}
-                      </p>
-                      {reg.checkInTime && (
-                        <p className="text-xs text-emerald-700 dark:text-emerald-400">
-                          Điểm danh vào: {formatDateTime(reg.checkInTime)}
-                          {reg.checkOutTime ? ` · Điểm danh ra: ${formatDateTime(reg.checkOutTime)}` : ''}
-                        </p>
-                      )}
-                      {reg.appealStatus === 'Rejected' && reg.appealReviewNote && (
-                        <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">
-                          Phản hồi từ Chủ nhiệm / CTSV: {reg.appealReviewNote}
-                        </p>
-                      )}
-                      {reg.appealStatus === 'Approved' && reg.appealReviewNote && (
-                        <p className="rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs text-emerald-700">
-                          Ghi chú duyệt: {reg.appealReviewNote}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      {reg.status === 'Confirmed' && reg.ticketCode && (
-                        <>
-                          <Button
-                            size="sm"
-                            title="Mở mã QR vé cá nhân để đưa cho Người Soát Vé tại cổng vào"
-                            onClick={() => setQrTicket(reg)}
-                          >
-                            <QrCode className="h-4 w-4" aria-hidden="true" />
-                            Xem vé QR tại cổng
-                          </Button>
-                          <Link to={`/student/checkin?eventId=${reg.eventId}`}>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              title="Mở camera quét mã QR động 30 giây chiếu trên màn hình hội trường"
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <Space size={[6, 6]} wrap>
+                          <Tag color={meta.color} bordered={false} style={{ marginInlineEnd: 0 }}>
+                            {meta.label}
+                          </Tag>
+                          {isVip ? (
+                            <Tag
+                              color="gold"
+                              icon={<CrownOutlined aria-hidden="true" />}
+                              style={{ marginInlineEnd: 0, fontWeight: 600 }}
                             >
-                              <ScanLine className="h-4 w-4 text-[#F36F21]" aria-hidden="true" />
-                              Quét QR màn chiếu
-                            </Button>
+                              ★ VÉ VIP{reg.seatLabel ? ` · Ghế ${reg.seatLabel}` : ''}
+                            </Tag>
+                          ) : (
+                            <Tag bordered={false} style={{ marginInlineEnd: 0 }}>
+                              Vé Sinh viên Phổ thông
+                            </Tag>
+                          )}
+                          <Tag
+                            color="orange"
+                            bordered={false}
+                            style={{ marginInlineEnd: 0, fontWeight: 600 }}
+                          >
+                            +{reg.drlPoints} ĐRL
+                          </Tag>
+                          {reg.ticketCode ? (
+                            <Text code style={{ fontSize: 12 }}>
+                              {reg.ticketCode}
+                            </Text>
+                          ) : null}
+                          {reg.appealStatus === 'Pending' ? (
+                            <Tag color="warning" bordered={false} style={{ marginInlineEnd: 0 }}>
+                              Đang chờ xét duyệt xin vắng
+                            </Tag>
+                          ) : null}
+                          {reg.appealStatus === 'Approved' ? (
+                            <Tag color="success" bordered={false} style={{ marginInlineEnd: 0 }}>
+                              Đã duyệt hoàn điểm uy tín
+                            </Tag>
+                          ) : null}
+                          {reg.appealStatus === 'Rejected' ? (
+                            <Tag color="error" bordered={false} style={{ marginInlineEnd: 0 }}>
+                              Đơn xin vắng bị từ chối
+                            </Tag>
+                          ) : null}
+                        </Space>
+
+                        <div>
+                          <Link
+                            to={`/events/${reg.eventId}`}
+                            className="text-[15px] font-semibold no-underline hover:underline"
+                            style={{ color: token.colorText }}
+                          >
+                            {reg.eventTitle}
                           </Link>
-                        </>
-                      )}
+                        </div>
 
-                      {(reg.status === 'Confirmed' || reg.status === 'Waitlisted') && (
-                        <button
-                          type="button"
-                          onClick={() => setCancelTarget(reg)}
-                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-transparent px-2.5 py-1.5 text-xs font-medium text-[#7A7068] transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:text-[#9C9289] dark:hover:border-rose-500/30 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          Hủy vé
-                        </button>
-                      )}
+                        <Space size={12} wrap style={{ fontSize: 12.5 }}>
+                          <Text type="secondary" style={{ fontSize: 12.5 }}>
+                            <CalendarOutlined aria-hidden="true" style={{ marginRight: 5 }} />
+                            <span className="tabular-nums">{formatDateTime(reg.eventStartTime)}</span>
+                          </Text>
+                          <Text type="secondary" style={{ fontSize: 12.5 }}>
+                            <EnvironmentOutlined aria-hidden="true" style={{ marginRight: 5 }} />
+                            {reg.eventLocation}
+                          </Text>
+                        </Space>
 
-                      {canSubmitAppeal && (
-                        <Button variant="outline" size="sm" onClick={() => setAppealReg(reg)}>
-                          <FileCheck2 className="h-4 w-4 text-amber-600" />
-                          Gửi minh chứng xin vắng
-                        </Button>
-                      )}
+                        {reg.checkInTime ? (
+                          <Text
+                            type="success"
+                            style={{ display: 'block', fontSize: 12 }}
+                            className="tabular-nums"
+                          >
+                            Điểm danh vào: {formatDateTime(reg.checkInTime)}
+                            {reg.checkOutTime
+                              ? ` · Điểm danh ra: ${formatDateTime(reg.checkOutTime)}`
+                              : ''}
+                          </Text>
+                        ) : null}
 
-                      {reg.status === 'NoShow' && !reg.appealId && !canSubmitAppeal && (
-                        <span className="text-xs text-[#8A8078] dark:text-[#8E847C]">
-                          Quá hạn 72h gửi minh chứng
-                        </span>
-                      )}
+                        {reg.appealStatus === 'Rejected' && reg.appealReviewNote ? (
+                          <Alert
+                            type="error"
+                            showIcon
+                            message={`Phản hồi từ Chủ nhiệm / CTSV: ${reg.appealReviewNote}`}
+                            style={{ marginTop: 6 }}
+                          />
+                        ) : null}
 
-                      {reg.status === 'Attended' && !reg.hasFeedback && (
-                        <Button size="sm" onClick={() => setFeedbackReg(reg)}>
-                          <Star className="h-4 w-4" />
-                          Đánh giá & Nhận chứng nhận
-                        </Button>
-                      )}
+                        {reg.appealStatus === 'Approved' && reg.appealReviewNote ? (
+                          <Alert
+                            type="success"
+                            showIcon
+                            message={`Ghi chú duyệt: ${reg.appealReviewNote}`}
+                            style={{ marginTop: 6 }}
+                          />
+                        ) : null}
+                      </div>
 
-                      {reg.status === 'Attended' && reg.certificateId && (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() =>
-                            handleDownloadCert(
-                              reg.certificateId!,
-                              reg.certificateVerificationCode || 'CERT'
-                            )
-                          }
-                        >
-                          <Award className="h-4 w-4" />
-                          Tải PDF Chứng nhận
-                        </Button>
-                      )}
+                      <Space size={8} wrap className="shrink-0">
+                        {reg.status === 'Confirmed' && reg.ticketCode ? (
+                          <>
+                            <Button
+                              type="primary"
+                              icon={<QrcodeOutlined aria-hidden="true" />}
+                              onClick={() => setQrTicket(reg)}
+                            >
+                              Xem vé QR
+                            </Button>
+                            <Link to={`/student/checkin?eventId=${reg.eventId}`}>
+                              <Button icon={<ScanOutlined aria-hidden="true" />}>
+                                Quét QR màn chiếu
+                              </Button>
+                            </Link>
+                          </>
+                        ) : null}
+
+                        {reg.status === 'Confirmed' || reg.status === 'Waitlisted' ? (
+                          <Popconfirm
+                            title="Xác nhận hủy đăng ký vé?"
+                            description={`Hủy vé "${reg.eventTitle}" sẽ tự động nhường suất trống cho sinh viên tiếp theo trong danh sách chờ.`}
+                            okText="Xác nhận hủy vé"
+                            cancelText="Giữ lại"
+                            okButtonProps={{
+                              danger: true,
+                              loading: cancellingEventId === reg.eventId,
+                            }}
+                            onConfirm={() => void handleCancelRegistration(reg)}
+                          >
+                            <Button
+                              danger
+                              type="text"
+                              icon={<DeleteOutlined aria-hidden="true" />}
+                              loading={cancellingEventId === reg.eventId}
+                            >
+                              Hủy vé
+                            </Button>
+                          </Popconfirm>
+                        ) : null}
+
+                        {canSubmitAppeal ? (
+                          <Button
+                            icon={<FileProtectOutlined aria-hidden="true" />}
+                            onClick={() => setAppealReg(reg)}
+                          >
+                            Gửi minh chứng xin vắng
+                          </Button>
+                        ) : null}
+
+                        {reg.status === 'NoShow' && !reg.appealId && !canSubmitAppeal ? (
+                          <Text type="secondary" style={{ fontSize: 12 }}>
+                            Quá hạn 72h gửi minh chứng
+                          </Text>
+                        ) : null}
+
+                        {reg.status === 'Attended' && !reg.hasFeedback ? (
+                          <Button
+                            type="primary"
+                            icon={<StarOutlined aria-hidden="true" />}
+                            onClick={() => setFeedbackReg(reg)}
+                          >
+                            Đánh giá &amp; Nhận chứng nhận
+                          </Button>
+                        ) : null}
+
+                        {reg.status === 'Attended' && reg.certificateId ? (
+                          <Button
+                            icon={<SafetyCertificateOutlined aria-hidden="true" />}
+                            onClick={() =>
+                              void handleDownloadCert(
+                                reg.certificateId!,
+                                reg.certificateVerificationCode || 'CERT'
+                              )
+                            }
+                          >
+                            Tải PDF Chứng nhận
+                          </Button>
+                        ) : null}
+                      </Space>
                     </div>
-                  </Card>
+                  </List.Item>
                 );
-              })}
-            </div>
+              }}
+            />
           )}
-        </>
+        </Card>
       )}
 
-      {qrTicket && qrTicket.ticketCode && (
+      {qrTicket && qrTicket.ticketCode ? (
         <TicketQrModal
           open={Boolean(qrTicket)}
           onClose={() => setQrTicket(null)}
@@ -360,9 +499,9 @@ export function MyRegistrationsPage() {
           tier={qrTicket.tier}
           seatLabel={qrTicket.seatLabel}
         />
-      )}
+      ) : null}
 
-      {feedbackReg && (
+      {feedbackReg ? (
         <FeedbackModal
           open={Boolean(feedbackReg)}
           eventId={feedbackReg.eventId}
@@ -373,9 +512,9 @@ export function MyRegistrationsPage() {
             await load();
           }}
         />
-      )}
+      ) : null}
 
-      {appealReg && (
+      {appealReg ? (
         <SubmitAppealModal
           open={Boolean(appealReg)}
           registrationId={appealReg.id}
@@ -386,24 +525,7 @@ export function MyRegistrationsPage() {
             await load();
           }}
         />
-      )}
-
-      <ConfirmModal
-        open={Boolean(cancelTarget)}
-        title="Xác nhận hủy đăng ký vé"
-        description={
-          cancelTarget ? (
-            <>
-              Bạn có chắc chắn muốn hủy đăng ký sự kiện <strong>{cancelTarget.eventTitle}</strong>? Thao tác này sẽ nhường suất trống cho sinh viên tiếp theo trong hàng chờ.
-            </>
-          ) : null
-        }
-        confirmLabel="Xác nhận hủy vé"
-        confirmVariant="danger"
-        loading={cancelling}
-        onConfirm={handleConfirmCancel}
-        onClose={() => setCancelTarget(null)}
-      />
+      ) : null}
     </div>
   );
 }

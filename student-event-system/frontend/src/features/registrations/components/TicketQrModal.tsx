@@ -1,12 +1,33 @@
+import { useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { QRCodeSVG } from 'qrcode.react';
-import { ArrowRight, CalendarPlus, Crown, ExternalLink, ScanLine, X } from 'lucide-react';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
+import {
+  CalendarOutlined,
+  CopyOutlined,
+  CrownOutlined,
+  DownloadOutlined,
+  DownOutlined,
+  ExportOutlined,
+  ScanOutlined,
+} from '@ant-design/icons';
+import {
+  Alert,
+  Button,
+  Dropdown,
+  Modal,
+  QRCode,
+  Space,
+  Tag,
+  Tooltip,
+  Typography,
+  theme,
+} from 'antd';
+import type { MenuProps } from 'antd';
 import { TicketTier } from '@/features/vip-guests/types';
+import { toast } from '@/store/toastStore';
 import { buildGoogleCalendarUrl, downloadEventIcs } from '@/utils/calendarExport';
-import { cn } from '@/utils/cn';
 import { formatDateTime } from '@/utils/formatDate';
+
+const { Title, Text } = Typography;
 
 interface TicketQrModalProps {
   open: boolean;
@@ -33,131 +54,210 @@ export function TicketQrModal({
   tier = 'Standard',
   seatLabel,
 }: TicketQrModalProps) {
-  if (!open) return null;
+  const { token } = theme.useToken();
+  const qrContainerRef = useRef<HTMLDivElement>(null);
 
   const isVip = tier === 'Vip';
-  const calendarInfo = eventStartTime
-    ? {
-        id: ticketCode,
-        title: isVip ? `[VIP] ${eventTitle}` : eventTitle,
-        location: seatLabel ? `${eventLocation ?? ''} (Ghế ${seatLabel})` : eventLocation,
-        startTime: eventStartTime,
-        endTime: eventEndTime,
-        description: `Mã vé điện tử UniEvent: ${ticketCode}${isVip ? ` · Hạng VIP (${seatLabel || 'Khu VIP'})` : ''}`,
-      }
-    : null;
-
   const selfScanUrl = eventId ? `/student/checkin?eventId=${eventId}` : '/student/checkin';
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#11100E]/70 p-4"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        onClick={(e) => e.stopPropagation()}
-        className={cn(
-          'w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl dark:bg-[#1B1917]',
-          isVip
-            ? 'border-2 border-amber-400 ring-4 ring-amber-400/20 dark:border-amber-500/70'
-            : 'dark:border dark:border-[#2B2623]'
-        )}
-      >
-        <div className="flex items-center justify-between gap-2">
-          {isVip ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-amber-500 to-[#F36F21] px-3 py-1 text-xs font-extrabold text-white shadow-sm">
-              <Crown className="h-3.5 w-3.5 fill-amber-200" aria-hidden="true" />
-              ★ VÉ ƯU TIÊN HẠNG VIP
-            </span>
-          ) : (
-            <Badge tone="success">Vé Sinh viên Phổ thông</Badge>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            className="cursor-pointer rounded-lg p-1 text-[#7A7068] hover:bg-[#F3EFEA] dark:text-[#9C9289] dark:hover:bg-[#272320]"
-            aria-label="Đóng"
+  const calendarInfo = useMemo(
+    () =>
+      eventStartTime
+        ? {
+            id: ticketCode,
+            title: isVip ? `[VIP] ${eventTitle}` : eventTitle,
+            location: seatLabel ? `${eventLocation ?? ''} (Ghế ${seatLabel})` : eventLocation,
+            startTime: eventStartTime,
+            endTime: eventEndTime,
+            description: `Mã vé điện tử UniEvent: ${ticketCode}${isVip ? ` · Hạng VIP (${seatLabel || 'Khu VIP'})` : ''}`,
+          }
+        : null,
+    [eventEndTime, eventLocation, eventStartTime, eventTitle, isVip, seatLabel, ticketCode]
+  );
+
+  const calendarMenuItems: MenuProps['items'] = useMemo(() => {
+    if (!calendarInfo) return [];
+    return [
+      {
+        key: 'ics',
+        icon: <DownloadOutlined aria-hidden="true" />,
+        label: 'Tải tệp lịch (.ics)',
+        onClick: () => downloadEventIcs(calendarInfo),
+      },
+      {
+        key: 'google',
+        icon: <ExportOutlined aria-hidden="true" />,
+        label: (
+          <a
+            href={buildGoogleCalendarUrl(calendarInfo)}
+            target="_blank"
+            rel="noopener noreferrer"
           >
-            <X className="h-5 w-5" aria-hidden="true" />
-          </button>
+            Thêm vào Google Calendar
+          </a>
+        ),
+      },
+    ];
+  }, [calendarInfo]);
+
+  function handleDownloadQrPng() {
+    const canvas = qrContainerRef.current?.querySelector<HTMLCanvasElement>('canvas');
+    if (!canvas) {
+      toast.error('Không thể xuất ảnh QR lúc này.');
+      return;
+    }
+    const url = canvas.toDataURL('image/png');
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Ticket_${ticketCode}.png`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    toast.success('Đã tải ảnh vé QR PNG.');
+  }
+
+  function handleCopyCode() {
+    if (!navigator.clipboard) return;
+    navigator.clipboard
+      .writeText(ticketCode)
+      .then(() => toast.success('Đã sao chép mã vé.'))
+      .catch(() => {});
+  }
+
+  return (
+    <Modal
+      open={open}
+      onCancel={onClose}
+      centered
+      width={420}
+      destroyOnClose
+      title={
+        isVip ? (
+          <Tag
+            color="gold"
+            icon={<CrownOutlined aria-hidden="true" />}
+            style={{ fontWeight: 600, marginInlineEnd: 0 }}
+          >
+            ★ Vé Ưu tiên Hạng VIP{seatLabel ? ` (${seatLabel})` : ''}
+          </Tag>
+        ) : (
+          <Tag color="success" bordered={false} style={{ marginInlineEnd: 0 }}>
+            Vé Sinh viên Phổ thông
+          </Tag>
+        )
+      }
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            {calendarInfo ? (
+              <Dropdown menu={{ items: calendarMenuItems }} trigger={['click']}>
+                <Button size="small" icon={<CalendarOutlined aria-hidden="true" />}>
+                  <Space size={4}>
+                    <span>Lưu lịch</span>
+                    <DownOutlined aria-hidden="true" style={{ fontSize: 10 }} />
+                  </Space>
+                </Button>
+              </Dropdown>
+            ) : null}
+          </div>
+          <Space size={8}>
+            <Button onClick={onClose}>Đóng</Button>
+            <Button
+              type="primary"
+              icon={<DownloadOutlined aria-hidden="true" />}
+              onClick={handleDownloadQrPng}
+            >
+              Tải ảnh QR PNG
+            </Button>
+          </Space>
+        </div>
+      }
+    >
+      <div className="space-y-4 pt-2 text-center">
+        <div>
+          <Title level={5} style={{ margin: 0, fontWeight: 700 }}>
+            {eventTitle}
+          </Title>
+          {eventStartTime ? (
+            <Text type="secondary" style={{ display: 'block', marginTop: 4, fontSize: 12.5 }}>
+              {formatDateTime(eventStartTime)}
+              {eventLocation ? ` · ${eventLocation}` : ''}
+            </Text>
+          ) : null}
         </div>
 
-        <h2 className="mt-3 text-base font-bold text-[#181512] dark:text-[#FAF6F3]">{eventTitle}</h2>
-        {eventStartTime && (
-          <p className="mt-1 text-xs text-[#7A7068] dark:text-[#9C9289]">
-            {formatDateTime(eventStartTime)}
-            {eventLocation ? ` · ${eventLocation}` : ''}
-          </p>
-        )}
-
-        {isVip && (
-          <div className="mt-3 rounded-2xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-extrabold text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200">
-            Vị trí ghế: {seatLabel || 'Khu ưu tiên VIP'}
-          </div>
-        )}
+        {isVip ? (
+          <Alert
+            type="warning"
+            showIcon
+            icon={<CrownOutlined aria-hidden="true" />}
+            message={`Vị trí ưu tiên: ${seatLabel || 'Khu Đại biểu VIP'}`}
+          />
+        ) : null}
 
         <div
-          className={cn(
-            'mx-auto my-4 inline-flex rounded-2xl border-2 bg-white p-4 shadow-inner',
-            isVip ? 'border-amber-400' : 'border-[#EFEAE4] dark:border-[#2B2623]'
-          )}
+          ref={qrContainerRef}
+          className="mx-auto inline-flex rounded-lg bg-white p-3"
+          style={{
+            border: `2px solid ${isVip ? '#D97706' : token.colorBorderSecondary}`,
+          }}
         >
-          <QRCodeSVG value={ticketCode} size={210} level="M" includeMargin />
+          <QRCode
+            type="canvas"
+            value={ticketCode}
+            size={220}
+            errorLevel="H"
+            bordered={false}
+            bgColor="#FFFFFF"
+            color="#111827"
+          />
         </div>
 
-        <p
-          className={cn(
-            'font-mono text-sm font-bold tracking-wider',
-            isVip ? 'text-amber-700 dark:text-amber-300' : 'text-brand-700 dark:text-brand-400'
-          )}
-        >
-          {ticketCode}
-        </p>
-
-        {/* Clear 2-mode check-in guide */}
-        <div className="mt-3 space-y-2 rounded-2xl border border-[#FAD4B8] bg-[#FFF5EE] p-3 text-left text-xs dark:border-[#F36F21]/30 dark:bg-[#F36F21]/12">
-          <p className="flex items-start gap-2 font-medium text-[#93360C] dark:text-[#FFD0AD]">
-            <ScanLine className="mt-0.5 h-4 w-4 shrink-0 text-[#F36F21]" aria-hidden="true" />
-            <span>
-              <strong>Cách 1:</strong> Đưa mã QR này cho Người Soát Vé tại cổng vào
-              {isVip ? ' (Lối ưu tiên VIP)' : ''}.
-            </span>
-          </p>
-          <Link
-            to={selfScanUrl}
-            onClick={onClose}
-            className="inline-flex items-center gap-1 font-semibold text-[#E05A10] hover:underline dark:text-[#FF944D]"
+        <div className="flex items-center justify-center gap-1.5">
+          <code
+            className="rounded px-2.5 py-1 font-mono text-sm font-bold tracking-wider"
+            style={{
+              background: token.colorBgLayout,
+              color: isVip ? '#B45309' : token.colorPrimary,
+              border: `1px solid ${token.colorBorderSecondary}`,
+            }}
           >
-            <span>Hoặc chuyển sang tự quét mã QR trên màn chiếu hội trường</span>
-            <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          </Link>
+            {ticketCode}
+          </code>
+          <Tooltip title="Sao chép mã vé">
+            <Button
+              type="text"
+              size="small"
+              aria-label="Sao chép mã vé"
+              icon={<CopyOutlined aria-hidden="true" />}
+              onClick={handleCopyCode}
+            />
+          </Tooltip>
         </div>
 
-        {calendarInfo && (
-          <div className="mt-4 flex flex-wrap justify-center gap-2 border-t border-[#EFEAE4] pt-3 dark:border-[#2B2623]">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => downloadEventIcs(calendarInfo)}
-            >
-              <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
-              Tải lịch (.ics)
-            </Button>
-            <a
-              href={buildGoogleCalendarUrl(calendarInfo)}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-lg border border-[#E2DAD1] bg-white px-3 py-1.5 text-xs font-medium text-[#3F3832] hover:bg-[#FAF7F4] dark:border-[#38322D] dark:bg-[#161412] dark:text-[#D5CCC4] dark:hover:bg-[#221F1C]"
-            >
-              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              Google Calendar
-            </a>
-          </div>
-        )}
+        <Alert
+          type="info"
+          showIcon
+          icon={<ScanOutlined aria-hidden="true" />}
+          style={{ textAlign: 'left' }}
+          message="Hướng dẫn 2 phương thức điểm danh"
+          description={
+            <div className="space-y-1 text-xs">
+              <div>
+                <strong>Cách 1:</strong> Đưa mã QR này cho Người Soát Vé tại cổng vào
+                {isVip ? ' (Lối ưu tiên VIP)' : ''}.
+              </div>
+              <div>
+                <strong>Cách 2:</strong>{' '}
+                <Link to={selfScanUrl} onClick={onClose} className="font-semibold">
+                  Chuyển sang tự quét mã QR động 30s trên màn chiếu hội trường
+                </Link>
+                .
+              </div>
+            </div>
+          }
+        />
       </div>
-    </div>
+    </Modal>
   );
 }

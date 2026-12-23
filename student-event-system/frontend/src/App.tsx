@@ -1,16 +1,17 @@
 import { BrowserRouter } from 'react-router-dom';
-import { ToastContainer } from '@/components/ui/ToastContainer';
 import { AppRoutes } from '@/routes/AppRoutes';
 import { useAuthStore } from '@/store/authStore';
+import { DnuAntdProvider } from '@/theme/DnuAntdProvider';
 
 export function App() {
   const userId = useAuthStore((s) => s.user?.id ?? 'guest');
 
   return (
-    <BrowserRouter>
-      <ToastContainer />
-      <AppRoutes key={userId} />
-    </BrowserRouter>
+    <DnuAntdProvider>
+      <BrowserRouter>
+        <AppRoutes key={userId} />
+      </BrowserRouter>
+    </DnuAntdProvider>
   );
 }
 

@@ -1,23 +1,31 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Calendar, MapPin, Sparkles } from 'lucide-react';
+import {
+  BulbOutlined,
+  CalendarOutlined,
+  EnvironmentOutlined,
+} from '@ant-design/icons';
+import { Button, Card, Col, Row, Space, Tag, Typography, theme } from 'antd';
 import { EventCover } from '@/components/ui/EventCover';
 import { eventsApi } from '@/features/events/api';
 import { EventRecommendationsResponse } from '@/features/events/types';
 import { useAuthStore } from '@/store/authStore';
 import { formatDateTime } from '@/utils/formatDate';
 
+const { Text, Title } = Typography;
+
 interface RecommendedEventsSectionProps {
   limit?: number;
 }
 
 export function RecommendedEventsSection({ limit = 2 }: RecommendedEventsSectionProps) {
-  const user = useAuthStore((s) => s.user);
+  const { token } = theme.useToken();
+  const userRole = useAuthStore((s) => s.user?.role);
   const [data, setData] = useState<EventRecommendationsResponse | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (user?.role !== 'Student') {
+    if (userRole !== 'Student') {
       setData(null);
       return;
     }
@@ -39,85 +47,119 @@ export function RecommendedEventsSection({ limit = 2 }: RecommendedEventsSection
     return () => {
       active = false;
     };
-  }, [user?.role, limit]);
+  }, [userRole, limit]);
 
-  if (user?.role !== 'Student' || loading || !data || data.recommendations.length === 0) {
+  if (userRole !== 'Student' || loading || !data || data.recommendations.length === 0) {
     return null;
   }
 
   return (
-    <section aria-labelledby="recommended-events-heading" className="space-y-3.5">
-      <div className="flex items-center gap-2">
-        <Sparkles className="h-5 w-5 text-amber-500 dark:text-amber-400" aria-hidden="true" />
-        <h2
-          id="recommended-events-heading"
-          className="text-lg font-bold tracking-tight text-[#181512] dark:text-[#FAF6F3]"
-        >
-          Gợi ý dành cho bạn
-        </h2>
+    <section aria-labelledby="recommended-events-heading" className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Space size={8}>
+          <BulbOutlined aria-hidden="true" style={{ color: token.colorPrimary, fontSize: 16 }} />
+          <Title
+            id="recommended-events-heading"
+            level={5}
+            style={{ margin: 0, fontWeight: 700 }}
+          >
+            Đề xuất theo tiêu chí ĐRL còn thiếu
+          </Title>
+        </Space>
+        {data.currentSemester ? (
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            Học kỳ {data.currentSemester.code} · Đã tích lũy {data.totalEarnedPoints} điểm
+          </Text>
+        ) : null}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <Row gutter={[12, 12]}>
         {data.recommendations.slice(0, limit).map((rec) => {
           const ev = rec.event;
           const displayDrl = rec.effectiveDrlGain > 0 ? rec.effectiveDrlGain : ev.drlPoints;
 
           return (
-            <div
-              key={ev.id}
-              className="group flex flex-col gap-3.5 rounded-2xl border border-[#EFEAE4] bg-white p-3.5 shadow-card transition-all hover:border-[#E2D6CA] hover:shadow-md dark:border-[#2B2623] dark:bg-[#1B1917] dark:hover:border-[#3A322C] dark:hover:bg-[#221F1C] sm:flex-row sm:items-stretch"
-            >
-              <Link
-                to={`/events/${ev.id}`}
-                className="relative h-36 w-full shrink-0 overflow-hidden rounded-xl bg-[#F3EFEA] dark:bg-[#272320] sm:h-auto sm:w-44"
+            <Col key={ev.id} xs={24} lg={12}>
+              <Card
+                size="small"
+                hoverable
+                styles={{ body: { padding: 12 } }}
+                style={{ height: '100%' }}
               >
-                <EventCover
-                  posterUrl={ev.posterUrl}
-                  title={ev.title}
-                  drlCategoryName={ev.drlCategoryName}
-                  facultyName={ev.facultyName}
-                  className="transition-transform duration-300 group-hover:scale-[1.03]"
-                />
-              </Link>
-
-              <div className="flex min-w-0 flex-1 flex-col justify-between py-0.5">
-                <div className="space-y-1.5">
-                  <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-500/18 dark:text-emerald-300">
-                    +{displayDrl} ĐRL
-                  </span>
-
-                  <Link to={`/events/${ev.id}`} className="block">
-                    <h3 className="line-clamp-1 text-[15px] font-bold text-[#181512] transition-colors group-hover:text-[#E05A10] dark:text-[#FAF6F3] dark:group-hover:text-[#FF944D]">
-                      {ev.title}
-                    </h3>
-                  </Link>
-
-                  <div className="space-y-1 text-xs text-[#6B615A] dark:text-[#A89E96]">
-                    <p className="flex items-center gap-1.5">
-                      <Calendar className="h-3.5 w-3.5 shrink-0 text-[#8A8078] dark:text-[#8E847C]" aria-hidden="true" />
-                      <span className="tabular-nums">{formatDateTime(ev.startTime)}</span>
-                    </p>
-                    <p className="flex items-center gap-1.5">
-                      <MapPin className="h-3.5 w-3.5 shrink-0 text-[#8A8078] dark:text-[#8E847C]" aria-hidden="true" />
-                      <span className="truncate">{ev.locationName}</span>
-                    </p>
-                  </div>
-                </div>
-
-                <div className="mt-3 flex justify-end">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-stretch">
                   <Link
                     to={`/events/${ev.id}`}
-                    className="inline-flex items-center gap-1 text-xs font-bold text-[#F36F21] transition-colors hover:text-[#E05A10] dark:text-[#FF944D] dark:hover:text-[#FFB07A]"
+                    className="block aspect-video w-full shrink-0 overflow-hidden rounded-md sm:aspect-auto sm:w-40"
+                    style={{ background: token.colorBgLayout }}
                   >
-                    <span>Đăng ký</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    <EventCover
+                      posterUrl={ev.posterUrl}
+                      title={ev.title}
+                      drlCategoryName={ev.drlCategoryName}
+                      facultyName={ev.facultyName}
+                    />
                   </Link>
+
+                  <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
+                    <div className="space-y-1.5">
+                      <Space size={6} wrap>
+                        <Tag color="orange" bordered={false} style={{ marginInlineEnd: 0, fontWeight: 600 }}>
+                          +{displayDrl} ĐRL
+                        </Tag>
+                        <Tag bordered={false} style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                          {ev.drlCategoryName}
+                        </Tag>
+                        {rec.categoryGapBefore > 0 ? (
+                          <Text type="secondary" style={{ fontSize: 11 }}>
+                            Còn thiếu {rec.categoryGapBefore}đ
+                          </Text>
+                        ) : null}
+                      </Space>
+
+                      <Link
+                        to={`/events/${ev.id}`}
+                        className="line-clamp-1 block text-[14px] font-semibold no-underline"
+                        style={{ color: token.colorText }}
+                      >
+                        {ev.title}
+                      </Link>
+
+                      <div className="space-y-0.5 text-xs">
+                        <Text
+                          type="secondary"
+                          style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}
+                        >
+                          <CalendarOutlined aria-hidden="true" />
+                          <span className="tabular-nums">{formatDateTime(ev.startTime)}</span>
+                        </Text>
+                        <Text
+                          type="secondary"
+                          ellipsis
+                          style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}
+                        >
+                          <EnvironmentOutlined aria-hidden="true" />
+                          <span>{ev.locationName}</span>
+                        </Text>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1">
+                      <Text type="secondary" ellipsis style={{ fontSize: 11.5, maxWidth: '60%' }}>
+                        {ev.facultyName}
+                      </Text>
+                      <Link to={`/events/${ev.id}`}>
+                        <Button type="link" size="small" style={{ paddingInline: 0 }}>
+                          Xem &amp; Đăng ký
+                        </Button>
+                      </Link>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
+              </Card>
+            </Col>
           );
         })}
-      </div>
+      </Row>
     </section>
   );
 }

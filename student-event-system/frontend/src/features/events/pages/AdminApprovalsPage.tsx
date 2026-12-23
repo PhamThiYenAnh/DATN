@@ -1,56 +1,68 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
-  AlertTriangle,
-  Calendar,
-  CheckCircle2,
-  Clock,
-  Eye,
-  History,
-  MapPin,
-  ShieldCheck,
-  Users,
-  X,
-  XCircle,
-} from 'lucide-react';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { ConfirmModal } from '@/components/ui/ConfirmModal';
-import { SkeletonRow } from '@/components/ui/Skeleton';
-import { Spinner } from '@/components/ui/Spinner';
+  CheckCircleOutlined,
+  CloseCircleOutlined,
+  EyeOutlined,
+  HistoryOutlined,
+  WarningOutlined,
+} from '@ant-design/icons';
+import {
+  Alert,
+  Button,
+  Card,
+  Descriptions,
+  Divider,
+  Drawer,
+  Empty,
+  Form,
+  Input,
+  Modal,
+  Space,
+  Spin,
+  Table,
+  Tag,
+  Timeline,
+  Typography,
+  theme,
+} from 'antd';
+import type { DescriptionsProps, TableColumnsType, TimelineItemProps } from 'antd';
 import { eventsApi } from '@/features/events/api';
 import { EventApprovalAction, EventDetail, EventSummary } from '@/features/events/types';
 import { toast } from '@/store/toastStore';
 import { formatDateTime } from '@/utils/formatDate';
 import { getEventStatusLabel } from '@/utils/labels';
 
-const approvalActionMeta: Record<
+const { Title, Text, Paragraph } = Typography;
+
+const APPROVAL_ACTION_META: Record<
   EventApprovalAction,
-  { label: string; tone: 'neutral' | 'warning' | 'success' | 'danger' | 'brand' }
+  { label: string; tagColor: string; timelineColor: string }
 > = {
-  CreatedDraft: { label: 'Tạo nháp', tone: 'neutral' },
-  Submitted: { label: 'Gửi duyệt', tone: 'warning' },
-  Resubmitted: { label: 'Gửi duyệt lại', tone: 'warning' },
-  Approved: { label: 'Đã phê duyệt', tone: 'success' },
-  Rejected: { label: 'Từ chối', tone: 'danger' },
-  Cancelled: { label: 'Đã hủy', tone: 'neutral' },
+  CreatedDraft: { label: 'Tạo nháp', tagColor: 'default', timelineColor: 'gray' },
+  Submitted: { label: 'Gửi duyệt', tagColor: 'warning', timelineColor: 'orange' },
+  Resubmitted: { label: 'Gửi duyệt lại', tagColor: 'warning', timelineColor: 'orange' },
+  Approved: { label: 'Đã phê duyệt', tagColor: 'success', timelineColor: 'green' },
+  Rejected: { label: 'Từ chối', tagColor: 'error', timelineColor: 'red' },
+  Cancelled: { label: 'Đã hủy', tagColor: 'default', timelineColor: 'gray' },
 };
 
 export function AdminApprovalsPage() {
+  const { token } = theme.useToken();
+  const [rejectForm] = Form.useForm<{ reason: string }>();
+
   const [events, setEvents] = useState<EventSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [approveTarget, setApproveTarget] = useState<EventSummary | null>(null);
   const [rejectTarget, setRejectTarget] = useState<EventSummary | null>(null);
-  const [rejectReason, setRejectReason] = useState('');
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [lastWarnings, setLastWarnings] = useState<string[]>([]);
 
-  // Detail modal / drawer state
-  const [detailModalOpen, setDetailModalOpen] = useState(false);
+  // Detail Drawer state
+  const [detailDrawerOpen, setDetailDrawerOpen] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [selectedDetail, setSelectedDetail] = useState<EventDetail | null>(null);
 
-  async function loadPending() {
+  const loadPending = useCallback(async () => {
     setLoading(true);
     try {
       setEvents(await eventsApi.getPending());
@@ -59,30 +71,14 @@ export function AdminApprovalsPage() {
     } finally {
       setLoading(false);
     }
-  }
-
-  useEffect(() => {
-    void loadPending();
   }, []);
 
   useEffect(() => {
-    if (!detailModalOpen && !rejectTarget) return;
-
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key !== 'Escape') return;
-      if (rejectTarget && !processingId) {
-        setRejectTarget(null);
-      } else if (detailModalOpen && !approveTarget && !rejectTarget) {
-        setDetailModalOpen(false);
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [detailModalOpen, rejectTarget, approveTarget, processingId]);
+    void loadPending();
+  }, [loadPending]);
 
   async function openProposalDetail(ev: EventSummary) {
-    setDetailModalOpen(true);
+    setDetailDrawerOpen(true);
     setDetailLoading(true);
     setSelectedDetail(null);
     try {
@@ -90,13 +86,13 @@ export function AdminApprovalsPage() {
       setSelectedDetail(detail);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Không tải được chi tiết đề xuất.');
-      setDetailModalOpen(false);
+      setDetailDrawerOpen(false);
     } finally {
       setDetailLoading(false);
     }
   }
 
-  async function confirmApprove() {
+  async function handleConfirmApprove() {
     if (!approveTarget) return;
     const target = approveTarget;
     setProcessingId(target.id);
@@ -111,7 +107,7 @@ export function AdminApprovalsPage() {
       }
       setApproveTarget(null);
       if (selectedDetail?.id === target.id) {
-        setDetailModalOpen(false);
+        setDetailDrawerOpen(false);
         setSelectedDetail(null);
       }
       await loadPending();
@@ -122,18 +118,17 @@ export function AdminApprovalsPage() {
     }
   }
 
-  async function handleRejectSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function handleRejectFinish(values: { reason: string }) {
     if (!rejectTarget) return;
     setProcessingId(rejectTarget.id);
     try {
-      await eventsApi.reject(rejectTarget.id, rejectReason);
+      await eventsApi.reject(rejectTarget.id, values.reason.trim());
       toast.info(`Đã từ chối sự kiện "${rejectTarget.title}".`);
       const rejectedId = rejectTarget.id;
       setRejectTarget(null);
-      setRejectReason('');
+      rejectForm.resetFields();
       if (selectedDetail?.id === rejectedId) {
-        setDetailModalOpen(false);
+        setDetailDrawerOpen(false);
         setSelectedDetail(null);
       }
       await loadPending();
@@ -144,359 +139,469 @@ export function AdminApprovalsPage() {
     }
   }
 
+  const columns: TableColumnsType<EventSummary> = [
+    {
+      title: 'Đề xuất sự kiện',
+      key: 'title',
+      render: (_, ev) => (
+        <div className="rounded-md min-w-[260px] space-y-1.5">
+          <div>
+            <button
+              type="button"
+              onClick={() => void openProposalDetail(ev)}
+              className="cursor-pointer border-0 bg-transparent p-0 text-left text-[14px] font-semibold transition-colors hover:underline"
+              style={{ color: token.colorText }}
+            >
+              {ev.title}
+            </button>
+          </div>
+          <Space size={6} wrap>
+            <Tag color="warning" bordered={false} style={{ marginInlineEnd: 0, fontSize: 11 }}>
+              Chờ duyệt
+            </Tag>
+            <Tag color="orange" bordered={false} style={{ marginInlineEnd: 0, fontSize: 11 }}>
+              +{ev.drlPoints} ĐRL ({ev.drlCategoryName})
+            </Tag>
+            {ev.requireCheckOut ? (
+              <Tag bordered={false} style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                Điểm danh 2 lượt
+              </Tag>
+            ) : null}
+            <Button
+              type="link"
+              size="small"
+              icon={<EyeOutlined aria-hidden="true" />}
+              onClick={() => void openProposalDetail(ev)}
+              style={{ paddingInline: 4, fontSize: 12 }}
+            >
+              Xem chi tiết đề xuất
+            </Button>
+          </Space>
+        </div>
+      ),
+    },
+    {
+      title: 'Đơn vị & Chủ nhiệm',
+      key: 'faculty',
+      width: 210,
+      render: (_, ev) => (
+        <div className="space-y-0.5 text-xs">
+          <Text strong style={{ display: 'block', fontSize: 12.5 }}>
+            {ev.facultyName}
+          </Text>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            Chủ nhiệm: {ev.managerName}
+          </Text>
+        </div>
+      ),
+    },
+    {
+      title: 'Thời gian & Địa điểm',
+      key: 'schedule',
+      width: 230,
+      render: (_, ev) => (
+        <div className="space-y-0.5 text-xs">
+          <div className="tabular-nums font-medium">{formatDateTime(ev.startTime)}</div>
+          <Text type="secondary" ellipsis style={{ display: 'block', maxWidth: 210, fontSize: 12 }}>
+            {ev.locationName}
+          </Text>
+        </div>
+      ),
+    },
+    {
+      title: 'Sức chứa',
+      dataIndex: 'maxCapacity',
+      key: 'maxCapacity',
+      width: 100,
+      align: 'center',
+      render: (cap: number) => <span className="tabular-nums font-semibold">{cap} chỗ</span>,
+    },
+    {
+      title: 'Quyết định',
+      key: 'actions',
+      width: 175,
+      align: 'right',
+      render: (_, ev) => (
+        <Space size={6}>
+          <Button
+            type="primary"
+            size="small"
+            icon={<CheckCircleOutlined aria-hidden="true" />}
+            disabled={processingId === ev.id}
+            onClick={() => setApproveTarget(ev)}
+          >
+            Duyệt
+          </Button>
+          <Button
+            danger
+            size="small"
+            icon={<CloseCircleOutlined aria-hidden="true" />}
+            disabled={processingId === ev.id}
+            onClick={() => {
+              setRejectTarget(ev);
+              rejectForm.resetFields();
+            }}
+          >
+            Từ chối
+          </Button>
+        </Space>
+      ),
+    },
+  ];
+
+  const detailDescriptions: DescriptionsProps['items'] = selectedDetail
+    ? [
+        {
+          key: 'faculty',
+          label: 'Khoa / Đơn vị chủ trì',
+          children: selectedDetail.facultyName,
+        },
+        {
+          key: 'manager',
+          label: 'Chủ nhiệm sự kiện',
+          children: <Text strong>{selectedDetail.managerName}</Text>,
+        },
+        {
+          key: 'drl',
+          label: 'Điểm ĐRL & Tiêu chí',
+          span: 2,
+          children: (
+            <Space size={6} wrap>
+              <Tag color="orange" bordered={false} style={{ marginInlineEnd: 0, fontWeight: 600 }}>
+                +{selectedDetail.drlPoints} ĐRL
+              </Tag>
+              <span>{selectedDetail.drlCategoryName}</span>
+            </Space>
+          ),
+        },
+        {
+          key: 'time',
+          label: 'Thời gian diễn ra',
+          span: 2,
+          children: (
+            <span className="tabular-nums">
+              {formatDateTime(selectedDetail.startTime)} — {formatDateTime(selectedDetail.endTime)}
+            </span>
+          ),
+        },
+        {
+          key: 'deadline',
+          label: 'Hạn đăng ký',
+          children: (
+            <span className="tabular-nums">{formatDateTime(selectedDetail.registrationDeadline)}</span>
+          ),
+        },
+        {
+          key: 'capacity',
+          label: 'Sức chứa & Điểm danh',
+          children: (
+            <span>
+              {selectedDetail.maxCapacity} suất ·{' '}
+              {selectedDetail.requireCheckOut ? '2 lượt (Vào & Ra)' : '1 lượt (Vào)'}
+            </span>
+          ),
+        },
+        {
+          key: 'location',
+          label: 'Địa điểm & GPS',
+          span: 2,
+          children: (
+            <div>
+              <Text strong>{selectedDetail.locationName}</Text>
+              <Text type="secondary" style={{ display: 'block', fontSize: 12, fontFamily: 'monospace' }}>
+                {selectedDetail.latitude != null && selectedDetail.longitude != null
+                  ? `${selectedDetail.latitude}, ${selectedDetail.longitude} (bán kính ${selectedDetail.checkInRadiusMeters}m)`
+                  : `Không gắn tọa độ GPS (bán kính ${selectedDetail.checkInRadiusMeters}m)`}
+              </Text>
+            </div>
+          ),
+        },
+      ]
+    : [];
+
+  const approvalTimelineItems: TimelineItemProps[] = (selectedDetail?.approvalLogs ?? []).map(
+    (log) => {
+      const meta = APPROVAL_ACTION_META[log.action] ?? {
+        label: log.action,
+        tagColor: 'default',
+        timelineColor: 'gray',
+      };
+      return {
+        key: log.id,
+        color: meta.timelineColor,
+        children: (
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Space size={6}>
+                <Tag color={meta.tagColor} bordered={false} style={{ marginInlineEnd: 0 }}>
+                  {meta.label}
+                </Tag>
+                <Text strong style={{ fontSize: 12.5 }}>
+                  {log.actorName}
+                </Text>
+              </Space>
+              <Text type="secondary" style={{ fontSize: 11.5 }}>
+                {formatDateTime(log.createdAt)}
+              </Text>
+            </div>
+            {log.note ? (
+              <Text type="secondary" style={{ display: 'block', fontSize: 12.5 }}>
+                {log.note}
+              </Text>
+            ) : null}
+          </div>
+        ),
+      };
+    }
+  );
+
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-[#181512] dark:text-white">Phê duyệt Đề xuất Sự kiện</h1>
-        <p className="text-sm text-[#7A7068] dark:text-[#9C9289]">
-          Xem đầy đủ chi tiết đề xuất, kiểm tra cảnh báo trùng lịch và lịch sử xét duyệt trước khi phê duyệt.
-        </p>
+        <Title level={3} style={{ margin: 0, fontWeight: 700 }}>
+          Phê duyệt Đề xuất Sự kiện
+        </Title>
+        <Text type="secondary" style={{ fontSize: 13.5 }}>
+          Kiểm tra tờ trình đề xuất, cảnh báo trùng lịch địa điểm và lịch sử xét duyệt trước khi
+          công bố cho sinh viên.
+        </Text>
       </div>
 
-      {lastWarnings.length > 0 && (
-        <Card className="border-amber-300 bg-amber-50 text-sm text-amber-900">
-          <div className="flex items-start gap-2">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
-            <div className="space-y-1">
-              <p className="font-semibold">Cảnh báo trùng lịch địa điểm:</p>
+      {lastWarnings.length > 0 ? (
+        <Alert
+          type="warning"
+          showIcon
+          icon={<WarningOutlined aria-hidden="true" />}
+          message="Cảnh báo trùng lịch địa điểm vừa phát hiện"
+          description={
+            <ul className="m-0 list-disc pl-4 text-xs">
               {lastWarnings.map((w, idx) => (
-                <p key={idx} className="text-xs">
-                  {w}
-                </p>
+                <li key={idx}>{w}</li>
               ))}
-            </div>
-          </div>
-        </Card>
-      )}
+            </ul>
+          }
+          closable
+          onClose={() => setLastWarnings([])}
+        />
+      ) : null}
 
-      {loading ? (
-        <SkeletonRow variant="card" count={3} />
-      ) : events.length === 0 ? (
-        <Card className="text-center text-sm text-[#7A7068] dark:text-[#9C9289]">
-          Hiện không có sự kiện nào đang chờ phê duyệt.
-        </Card>
-      ) : (
-        <div className="space-y-3">
-          {events.map((ev) => (
-            <Card key={ev.id} className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone="warning">Chờ duyệt</Badge>
-                  <Badge tone="brand">+{ev.drlPoints} ĐRL ({ev.drlCategoryName})</Badge>
-                  {ev.requireCheckOut && <Badge tone="neutral">Điểm danh 2 lượt</Badge>}
-                  <span className="text-xs font-medium text-[#5C534D] dark:text-[#9C9289]">{ev.facultyName}</span>
-                  <span className="text-xs text-[#7A7068] dark:text-[#9C9289]">· Chủ nhiệm: {ev.managerName}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void openProposalDetail(ev)}
-                  className="text-left text-base font-bold text-[#181512] hover:text-brand-600 dark:text-white dark:hover:text-brand-400"
-                >
-                  {ev.title}
-                </button>
-                <p className="text-xs text-[#5C534D] dark:text-[#9C9289]">
-                  {formatDateTime(ev.startTime)} — {formatDateTime(ev.endTime)} · {ev.locationName} · Sức chứa: {ev.maxCapacity}
-                </p>
-              </div>
+      <Card styles={{ body: { padding: 0 } }}>
+        <Table<EventSummary>
+          rowKey="id"
+          loading={loading}
+          columns={columns}
+          dataSource={events}
+          pagination={events.length > 10 ? { pageSize: 10, showSizeChanger: false } : false}
+          scroll={{ x: 880 }}
+          size="middle"
+          locale={{
+            emptyText: (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="Hiện không có đề xuất sự kiện nào đang chờ phê duyệt."
+              />
+            ),
+          }}
+        />
+      </Card>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void openProposalDetail(ev)}
-                >
-                  <Eye className="h-4 w-4" />
-                  Xem chi tiết đề xuất
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={processingId === ev.id}
-                  onClick={() => setApproveTarget(ev)}
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  Duyệt
-                </Button>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  disabled={processingId === ev.id}
-                  onClick={() => {
-                    setRejectTarget(ev);
-                    setRejectReason('');
-                  }}
-                >
-                  <XCircle className="h-4 w-4" />
-                  Từ chối
-                </Button>
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {/* Proposal Detail Modal / Drawer */}
-      {detailModalOpen && (
-        <div
-          className="fixed inset-0 z-40 flex items-center justify-end bg-[#11100E]/65"
-          onClick={() => setDetailModalOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Chi tiết đề xuất sự kiện"
-            onClick={(e) => e.stopPropagation()}
-            className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl dark:bg-[#1B1917]"
-          >
-            <div className="flex items-center justify-between border-b border-[#EFEAE4] px-5 py-4 dark:border-[#2B2623]">
-              <h2 className="text-lg font-bold text-[#181512] dark:text-[#FAF6F3]">Chi tiết đề xuất sự kiện</h2>
-              <button
-                type="button"
-                onClick={() => setDetailModalOpen(false)}
-                aria-label="Đóng"
-                className="rounded-lg p-1.5 text-[#7A7068] hover:bg-[#F3EFEA] dark:text-[#9C9289] dark:hover:bg-[#272320]"
+      {/* Proposal Detail Drawer (680px) */}
+      <Drawer
+        open={detailDrawerOpen}
+        onClose={() => setDetailDrawerOpen(false)}
+        width={680}
+        destroyOnClose
+        title="Chi tiết đề xuất sự kiện"
+        aria-label="Chi tiết đề xuất sự kiện"
+        footer={
+          selectedDetail ? (
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button onClick={() => setDetailDrawerOpen(false)}>Đóng</Button>
+              <Button
+                danger
+                icon={<CloseCircleOutlined aria-hidden="true" />}
+                disabled={processingId === selectedDetail.id}
+                onClick={() => {
+                  setRejectTarget(selectedDetail);
+                  rejectForm.resetFields();
+                }}
               >
-                <X className="h-5 w-5" />
-              </button>
+                Từ chối
+              </Button>
+              <Button
+                type="primary"
+                icon={<CheckCircleOutlined aria-hidden="true" />}
+                disabled={processingId === selectedDetail.id}
+                onClick={() => setApproveTarget(selectedDetail)}
+              >
+                Phê duyệt sự kiện
+              </Button>
             </div>
-
-            <div className="flex-1 space-y-5 overflow-y-auto p-5">
-              {detailLoading || !selectedDetail ? (
-                <Spinner label="Đang tải chi tiết đề xuất..." />
-              ) : (
-                <>
-                  {selectedDetail.posterUrl && (
-                    <div className="aspect-[16/9] w-full overflow-hidden rounded-xl bg-[#F3EFEA] dark:bg-[#272320]">
-                      <img
-                        src={selectedDetail.posterUrl}
-                        alt={selectedDetail.title}
-                        className="h-full w-full object-cover"
-                      />
-                    </div>
-                  )}
-
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge tone="warning">{getEventStatusLabel(selectedDetail.status)}</Badge>
-                      <Badge tone="brand">+{selectedDetail.drlPoints} ĐRL</Badge>
-                      <Badge tone="neutral">{selectedDetail.drlCategoryName}</Badge>
-                      <Badge tone="neutral">{selectedDetail.facultyName}</Badge>
-                      <Badge tone="neutral">Chủ nhiệm: {selectedDetail.managerName}</Badge>
-                    </div>
-                    <h3 className="text-xl font-bold text-[#181512] dark:text-[#FAF6F3]">{selectedDetail.title}</h3>
-                  </div>
-
-                  {/* Schedule conflict warnings before approving */}
-                  {selectedDetail.scheduleConflictWarnings &&
-                    selectedDetail.scheduleConflictWarnings.length > 0 && (
-                      <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-amber-900">
-                        <div className="flex items-start gap-2">
-                          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
-                          <div className="space-y-1">
-                            <p className="text-sm font-semibold">
-                              Phát hiện cảnh báo trùng địa điểm / khung giờ
-                            </p>
-                            {selectedDetail.scheduleConflictWarnings.map((w, idx) => (
-                              <p key={idx} className="text-xs leading-relaxed">
-                                {w}
-                              </p>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                  <div className="rounded-xl bg-[#F7F4F0] p-4 dark:bg-[#211E1B]">
-                    <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#7A7068] dark:text-[#9C9289]">
-                      Mô tả chi tiết
-                    </p>
-                    <p className="whitespace-pre-line text-sm leading-relaxed text-[#3F3832] dark:text-[#D5CCC4]">
-                      {selectedDetail.description}
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 rounded-xl border border-[#EFEAE4] p-4 text-sm sm:grid-cols-2 dark:border-[#2B2623]">
-                    <div className="flex items-start gap-2">
-                      <Calendar className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" />
-                      <div>
-                        <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Thời gian diễn ra</p>
-                        <p className="font-medium text-[#181512] dark:text-[#FAF6F3]">
-                          {formatDateTime(selectedDetail.startTime)} — {formatDateTime(selectedDetail.endTime)}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-start gap-2">
-                      <Clock className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" />
-                      <div>
-                        <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Hạn đăng ký</p>
-                        <p className="font-medium text-[#181512] dark:text-[#FAF6F3]">
-                          {formatDateTime(selectedDetail.registrationDeadline)}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-start gap-2">
-                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" />
-                      <div>
-                        <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Địa điểm & Tọa độ GPS</p>
-                        <p className="font-medium text-[#181512] dark:text-[#FAF6F3]">{selectedDetail.locationName}</p>
-                        <p className="mt-0.5 font-mono text-xs text-[#5C534D] dark:text-[#C7BEB6]">
-                          {selectedDetail.latitude != null && selectedDetail.longitude != null
-                            ? `${selectedDetail.latitude}, ${selectedDetail.longitude} (bán kính ${selectedDetail.checkInRadiusMeters}m)`
-                            : `Không gắn tọa độ GPS (bán kính ${selectedDetail.checkInRadiusMeters}m)`}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-start gap-2">
-                      <Users className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" />
-                      <div>
-                        <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Sức chứa & Điểm danh</p>
-                        <p className="font-medium text-[#181512] dark:text-[#FAF6F3]">
-                          {selectedDetail.registeredCount}/{selectedDetail.maxCapacity} suất
-                        </p>
-                        <p className="mt-0.5 flex items-center gap-1 text-xs text-[#5C534D] dark:text-[#C7BEB6]">
-                          <ShieldCheck className="h-3.5 w-3.5 text-brand-600" />
-                          {selectedDetail.requireCheckOut
-                            ? 'Bắt buộc điểm danh vào & ra cuối giờ'
-                            : 'Chỉ cần điểm danh vào 1 lần'}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Approval History */}
-                  <div className="space-y-2.5">
-                    <h4 className="flex items-center gap-1.5 text-sm font-bold text-[#181512] dark:text-[#FAF6F3]">
-                      <History className="h-4 w-4 text-brand-600" />
-                      Lịch sử xét duyệt
-                    </h4>
-                    {!selectedDetail.approvalLogs || selectedDetail.approvalLogs.length === 0 ? (
-                      <p className="rounded-xl bg-[#F7F4F0] p-3 text-xs text-[#7A7068] dark:bg-[#211E1B] dark:text-[#9C9289]">
-                        Chưa có bản ghi lịch sử xét duyệt.
-                      </p>
-                    ) : (
-                      <ol className="space-y-2">
-                        {selectedDetail.approvalLogs.map((log) => {
-                          const meta = approvalActionMeta[log.action] ?? {
-                            label: log.action,
-                            tone: 'neutral' as const,
-                          };
-                          return (
-                            <li
-                              key={log.id}
-                              className="rounded-xl border border-[#EFEAE4] bg-[#FAF7F4] p-3 text-xs dark:border-[#2B2623] dark:bg-[#211E1B]/80"
-                            >
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex items-center gap-2">
-                                  <Badge tone={meta.tone}>{meta.label}</Badge>
-                                  <span className="font-semibold text-[#2E2924] dark:text-[#E4DDD7]">{log.actorName}</span>
-                                </div>
-                                <span className="text-[#8A8078] dark:text-[#8E847C]">{formatDateTime(log.createdAt)}</span>
-                              </div>
-                              {log.note && (
-                                <p className="mt-1.5 text-[#5C534D] dark:text-[#C7BEB6]">{log.note}</p>
-                              )}
-                            </li>
-                          );
-                        })}
-                      </ol>
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-
-            {selectedDetail && (
-              <div className="flex flex-wrap justify-end gap-2 border-t border-[#EFEAE4] bg-[#F7F4F0] px-5 py-3.5 dark:border-[#2B2623] dark:bg-[#211E1B]">
-                <Button variant="outline" onClick={() => setDetailModalOpen(false)}>
-                  Đóng
-                </Button>
-                <Button
-                  variant="danger"
-                  disabled={processingId === selectedDetail.id}
-                  onClick={() => {
-                    setRejectTarget(selectedDetail);
-                    setRejectReason('');
-                  }}
-                >
-                  <XCircle className="h-4 w-4" />
-                  Từ chối
-                </Button>
-                <Button
-                  disabled={processingId === selectedDetail.id}
-                  onClick={() => setApproveTarget(selectedDetail)}
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  Phê duyệt sự kiện
-                </Button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Confirm Approve Modal */}
-      <ConfirmModal
-        open={Boolean(approveTarget)}
-        title="Xác nhận phê duyệt sự kiện"
-        description={
-          approveTarget ? (
-            <>
-              Bạn có chắc chắn muốn phê duyệt sự kiện <strong>{approveTarget.title}</strong> để công khai cho sinh viên đăng ký?
-            </>
           ) : null
         }
-        confirmLabel="Phê duyệt ngay"
-        loading={Boolean(approveTarget && processingId === approveTarget.id)}
-        onConfirm={confirmApprove}
-        onClose={() => setApproveTarget(null)}
-      />
+      >
+        {detailLoading || !selectedDetail ? (
+          <div className="flex min-h-[240px] items-center justify-center">
+            <Spin size="large" tip="Đang tải chi tiết đề xuất..." />
+          </div>
+        ) : (
+          <div className="space-y-5">
+            {selectedDetail.posterUrl ? (
+              <div
+                className="aspect-video w-full overflow-hidden rounded-lg"
+                style={{ background: token.colorBgLayout }}
+              >
+                <img
+                  src={selectedDetail.posterUrl}
+                  alt={selectedDetail.title}
+                  className="h-full w-full object-cover"
+                />
+              </div>
+            ) : null}
+
+            <div className="space-y-2">
+              <Space size={6} wrap>
+                <Tag color="warning" bordered={false}>
+                  {getEventStatusLabel(selectedDetail.status)}
+                </Tag>
+                <Tag color="orange" bordered={false} style={{ fontWeight: 600 }}>
+                  +{selectedDetail.drlPoints} ĐRL
+                </Tag>
+              </Space>
+              <Title level={4} style={{ margin: 0 }}>
+                {selectedDetail.title}
+              </Title>
+            </div>
+
+            {selectedDetail.scheduleConflictWarnings &&
+            selectedDetail.scheduleConflictWarnings.length > 0 ? (
+              <Alert
+                type="warning"
+                showIcon
+                message="Phát hiện cảnh báo trùng địa điểm / khung giờ"
+                description={
+                  <ul className="m-0 list-disc pl-4 text-xs">
+                    {selectedDetail.scheduleConflictWarnings.map((w, idx) => (
+                      <li key={idx}>{w}</li>
+                    ))}
+                  </ul>
+                }
+              />
+            ) : null}
+
+            <Descriptions
+              bordered
+              size="small"
+              column={{ xs: 1, sm: 2 }}
+              items={detailDescriptions}
+            />
+
+            <div>
+              <Text strong style={{ display: 'block', marginBottom: 6, fontSize: 13 }}>
+                Nội dung tờ trình / Mô tả chi tiết
+              </Text>
+              <div
+                className="rounded-lg p-3.5"
+                style={{
+                  background: token.colorBgLayout,
+                  border: `1px solid ${token.colorBorderSecondary}`,
+                }}
+              >
+                <Paragraph style={{ whiteSpace: 'pre-line', marginBottom: 0, fontSize: 13.5 }}>
+                  {selectedDetail.description}
+                </Paragraph>
+              </div>
+            </div>
+
+            <Divider style={{ marginBlock: 12 }} />
+
+            <div className="space-y-3">
+              <Space size={6}>
+                <HistoryOutlined aria-hidden="true" style={{ color: token.colorPrimary }} />
+                <Text strong style={{ fontSize: 13.5 }}>
+                  Lịch sử xét duyệt
+                </Text>
+              </Space>
+
+              {approvalTimelineItems.length === 0 ? (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="Chưa có bản ghi lịch sử xét duyệt."
+                />
+              ) : (
+                <Timeline items={approvalTimelineItems} />
+              )}
+            </div>
+          </div>
+        )}
+      </Drawer>
+
+      {/* Confirm Approve Modal */}
+      <Modal
+        open={Boolean(approveTarget)}
+        onCancel={() => {
+          if (!processingId) setApproveTarget(null);
+        }}
+        centered
+        width={460}
+        destroyOnClose
+        title="Xác nhận phê duyệt sự kiện"
+        okText="Phê duyệt ngay"
+        cancelText="Hủy"
+        confirmLoading={Boolean(approveTarget && processingId === approveTarget.id)}
+        onOk={() => void handleConfirmApprove()}
+      >
+        {approveTarget ? (
+          <Paragraph style={{ marginTop: 8, marginBottom: 0 }}>
+            Bạn có chắc chắn muốn phê duyệt sự kiện <Text strong>{approveTarget.title}</Text> để
+            công khai cho sinh viên toàn trường đăng ký?
+          </Paragraph>
+        ) : null}
+      </Modal>
 
       {/* Reject Reason Modal */}
-      {rejectTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#11100E]/65 p-4"
-          onClick={() => {
-            if (!processingId) setRejectTarget(null);
-          }}
-        >
-          <form
-            role="dialog"
-            aria-modal="true"
-            aria-label="Từ chối sự kiện"
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleRejectSubmit}
-            className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl dark:bg-[#1B1917]"
-          >
-            <h2 className="text-lg font-bold text-[#181512] dark:text-[#FAF6F3]">Từ chối sự kiện</h2>
-            <p className="text-sm text-[#5C534D] dark:text-[#C7BEB6]">
-              Nhập lý do từ chối cho sự kiện <strong>{rejectTarget.title}</strong>:
-            </p>
-            <textarea
-              rows={3}
-              required
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              placeholder="VD: Trùng lịch hội trường, cần bổ sung kế hoạch an ninh..."
-              className="w-full rounded-lg border border-[#E2DAD1] px-3 py-2 text-sm focus:border-brand-500 focus:outline-none dark:border-[#38322D]"
-            />
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={processingId === rejectTarget.id}
-                onClick={() => setRejectTarget(null)}
+      <Modal
+        open={Boolean(rejectTarget)}
+        onCancel={() => {
+          if (!processingId) setRejectTarget(null);
+        }}
+        centered
+        width={480}
+        destroyOnClose
+        title="Từ chối đề xuất sự kiện"
+        okText="Xác nhận từ chối"
+        cancelText="Đóng"
+        okButtonProps={{
+          danger: true,
+          loading: Boolean(rejectTarget && processingId === rejectTarget.id),
+        }}
+        onOk={() => rejectForm.submit()}
+      >
+        {rejectTarget ? (
+          <div className="space-y-3 pt-2">
+            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
+              Nhập lý do từ chối cho đề xuất <Text strong>{rejectTarget.title}</Text>:
+            </Text>
+            <Form<{ reason: string }>
+              form={rejectForm}
+              layout="vertical"
+              requiredMark={false}
+              onFinish={(vals) => void handleRejectFinish(vals)}
+            >
+              <Form.Item
+                name="reason"
+                label="Lý do từ chối"
+                rules={[{ required: true, message: 'Vui lòng nhập lý do từ chối.' }]}
               >
-                Đóng
-              </Button>
-              <Button type="submit" variant="danger" disabled={processingId === rejectTarget.id}>
-                {processingId === rejectTarget.id ? 'Đang xử lý...' : 'Xác nhận từ chối'}
-              </Button>
-            </div>
-          </form>
-        </div>
-      )}
+                <Input.TextArea
+                  rows={3}
+                  placeholder="VD: Trùng lịch hội trường, cần bổ sung kế hoạch an ninh..."
+                />
+              </Form.Item>
+            </Form>
+          </div>
+        ) : null}
+      </Modal>
     </div>
   );
 }

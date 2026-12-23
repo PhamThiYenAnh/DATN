@@ -1,64 +1,133 @@
-import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
+import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Camera,
-  History,
-  KeyRound,
-  Lock,
-  RefreshCw,
-  Save,
-  ShieldCheck,
-  TrendingDown,
-  TrendingUp,
-  UserCircle2,
-} from 'lucide-react';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { Spinner } from '@/components/ui/Spinner';
+  CameraOutlined,
+  FallOutlined,
+  HistoryOutlined,
+  KeyOutlined,
+  LockOutlined,
+  PhoneOutlined,
+  ReloadOutlined,
+  RiseOutlined,
+  SafetyCertificateOutlined,
+  SafetyOutlined,
+  SaveOutlined,
+  UserOutlined,
+} from '@ant-design/icons';
+import {
+  Alert,
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  Col,
+  Descriptions,
+  Divider,
+  Empty,
+  Form,
+  Input,
+  Progress,
+  Row,
+  Select,
+  Space,
+  Spin,
+  Statistic,
+  Tabs,
+  Tag,
+  Timeline,
+  Typography,
+  theme,
+} from 'antd';
+import type { DescriptionsProps, TabsProps, TimelineItemProps } from 'antd';
 import { authApi } from '@/features/auth/api';
 import { FacultyItem, ReputationLogItem, ReputationReasonType } from '@/features/auth/types';
 import { AuthUser, getRoleDisplayLabel, useAuthStore } from '@/store/authStore';
 import { toast } from '@/store/toastStore';
 import { formatDateTime } from '@/utils/formatDate';
 
-const reasonMeta: Record<ReputationReasonType, { label: string; defaultTone: 'success' | 'danger' | 'brand' }> = {
-  AttendedBonus: { label: 'Tham dự đầy đủ', defaultTone: 'success' },
-  NoShowPenalty: { label: 'Vắng không phép', defaultTone: 'danger' },
-  IncompleteCheckOutPenalty: { label: 'Thiếu điểm danh ra', defaultTone: 'danger' },
-  AppealRefund: { label: 'Hoàn điểm khiếu nại', defaultTone: 'success' },
-  AdminAdjustment: { label: 'Quản trị viên điều chỉnh', defaultTone: 'brand' },
+const { Title, Text } = Typography;
+
+interface ProfileFormValues {
+  fullName: string;
+  phoneNumber?: string;
+  facultyId?: string;
+}
+
+interface ChangePasswordFormValues {
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}
+
+const REASON_META: Record<
+  ReputationReasonType,
+  { label: string; tagColor: string; timelineColor: 'green' | 'red' | 'orange' }
+> = {
+  AttendedBonus: {
+    label: 'Tham dự đầy đủ',
+    tagColor: 'success',
+    timelineColor: 'green',
+  },
+  NoShowPenalty: {
+    label: 'Vắng không phép',
+    tagColor: 'error',
+    timelineColor: 'red',
+  },
+  IncompleteCheckOutPenalty: {
+    label: 'Thiếu điểm danh ra',
+    tagColor: 'error',
+    timelineColor: 'red',
+  },
+  AppealRefund: {
+    label: 'Khôi phục từ đơn giải trình',
+    tagColor: 'orange',
+    timelineColor: 'orange',
+  },
+  AdminAdjustment: {
+    label: 'Quản trị viên điều chỉnh',
+    tagColor: 'orange',
+    timelineColor: 'orange',
+  },
 };
 
+function getInitials(fullName?: string | null): string {
+  if (!fullName) return 'DN';
+  const parts = fullName.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ''}${parts[parts.length - 1][0] ?? ''}`.toUpperCase();
+}
+
 export function ProfilePage() {
-  const { user: cachedUser, setUser } = useAuthStore();
+  const { token } = theme.useToken();
+  const cachedUser = useAuthStore((s) => s.user);
+  const setUser = useAuthStore((s) => s.setUser);
+
+  const [profileForm] = Form.useForm<ProfileFormValues>();
+  const [passwordForm] = Form.useForm<ChangePasswordFormValues>();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const [profile, setProfile] = useState<AuthUser | null>(cachedUser);
   const [faculties, setFaculties] = useState<FacultyItem[]>([]);
   const [reputationLogs, setReputationLogs] = useState<ReputationLogItem[]>([]);
   const [loading, setLoading] = useState(true);
-
-  // Edit profile form
-  const [fullName, setFullName] = useState(cachedUser?.fullName ?? '');
-  const [phoneNumber, setPhoneNumber] = useState(cachedUser?.phoneNumber ?? '');
-  const [facultyId, setFacultyId] = useState(cachedUser?.facultyId ?? '');
   const [savingProfile, setSavingProfile] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
-
-  // Change password form
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
 
-  async function refreshProfile() {
+  const refreshProfile = useCallback(async () => {
     setLoading(true);
     try {
       const [fresh, facs] = await Promise.all([authApi.me(), authApi.listFaculties()]);
       setProfile(fresh);
       setUser(fresh);
       setFaculties(facs);
-      setFullName(fresh.fullName);
-      setPhoneNumber(fresh.phoneNumber ?? '');
-      setFacultyId(fresh.facultyId ?? '');
+      setAvatarFailed(false);
+      profileForm.setFieldsValue({
+        fullName: fresh.fullName,
+        phoneNumber: fresh.phoneNumber ?? '',
+        facultyId: fresh.facultyId ?? undefined,
+      });
+
       if (fresh.role === 'Student') {
         try {
           const logs = await authApi.getReputationLogs();
@@ -72,11 +141,11 @@ export function ProfilePage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [profileForm, setUser]);
 
   useEffect(() => {
     void refreshProfile();
-  }, []);
+  }, [refreshProfile]);
 
   async function handleAvatarChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -86,6 +155,7 @@ export function ProfilePage() {
       const updated = await authApi.uploadAvatar(file);
       setProfile(updated);
       setUser(updated);
+      setAvatarFailed(false);
       toast.success('Đã cập nhật ảnh đại diện thành công.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Tải ảnh đại diện thất bại.');
@@ -95,14 +165,13 @@ export function ProfilePage() {
     }
   }
 
-  async function handleSaveProfile(e: FormEvent) {
-    e.preventDefault();
+  async function handleSaveProfile(values: ProfileFormValues) {
     setSavingProfile(true);
     try {
       const updated = await authApi.updateProfile({
-        fullName,
-        phoneNumber: phoneNumber.trim() || null,
-        facultyId: facultyId || null,
+        fullName: values.fullName.trim(),
+        phoneNumber: values.phoneNumber?.trim() || null,
+        facultyId: values.facultyId || null,
       });
       setProfile(updated);
       setUser(updated);
@@ -114,24 +183,15 @@ export function ProfilePage() {
     }
   }
 
-  async function handleChangePassword(e: FormEvent) {
-    e.preventDefault();
-    if (newPassword.length < 8) {
-      toast.error('Mật khẩu mới phải có ít nhất 8 ký tự.');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      toast.error('Mật khẩu xác nhận không trùng khớp.');
-      return;
-    }
-
+  async function handleChangePassword(values: ChangePasswordFormValues) {
     setChangingPassword(true);
     try {
-      await authApi.changePassword({ currentPassword, newPassword });
+      await authApi.changePassword({
+        currentPassword: values.currentPassword,
+        newPassword: values.newPassword,
+      });
       toast.success('Đổi mật khẩu thành công! Các phiên đăng nhập cũ đã bị thu hồi.');
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
+      passwordForm.resetFields();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Đổi mật khẩu thất bại.');
     } finally {
@@ -139,276 +199,501 @@ export function ProfilePage() {
     }
   }
 
-  if (loading && !profile) return <Spinner label="Đang tải hồ sơ..." />;
+  const facultyOptions = useMemo(
+    () =>
+      faculties.map((f) => ({
+        value: f.id,
+        label: `${f.code} — ${f.name}`,
+      })),
+    [faculties]
+  );
+
+  const timelineItems: TimelineItemProps[] = useMemo(
+    () =>
+      reputationLogs.map((log) => {
+        const isPositive = log.delta >= 0;
+        const meta = REASON_META[log.reasonType] ?? {
+          label: log.reasonType,
+          tagColor: isPositive ? 'success' : 'error',
+          timelineColor: isPositive ? 'green' : 'red',
+        };
+        const deltaText = `${isPositive ? '+' : ''}${log.delta}`;
+
+        return {
+          key: log.id,
+          color: meta.timelineColor,
+          children: (
+            <div className="space-y-1 pb-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Space size={6} wrap>
+                  <Tag
+                    color={meta.tagColor}
+                    bordered={false}
+                    icon={
+                      isPositive ? (
+                        <RiseOutlined aria-hidden="true" />
+                      ) : (
+                        <FallOutlined aria-hidden="true" />
+                      )
+                    }
+                    style={{ marginInlineEnd: 0, fontWeight: 600 }}
+                  >
+                    <span className="tabular-nums">{deltaText}</span> · {meta.label}
+                  </Tag>
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    {formatDateTime(log.createdAt)}
+                  </Text>
+                </Space>
+                <Text strong className="tabular-nums" style={{ fontSize: 12.5 }}>
+                  Sau biến động: {log.scoreAfter}/100
+                </Text>
+              </div>
+              {log.eventTitle ? (
+                <Text strong style={{ display: 'block', fontSize: 13 }}>
+                  {log.eventTitle}
+                </Text>
+              ) : null}
+              {log.note ? (
+                <Text type="secondary" style={{ display: 'block', fontSize: 12.5 }}>
+                  {log.note}
+                </Text>
+              ) : null}
+            </div>
+          ),
+        };
+      }),
+    [reputationLogs]
+  );
+
+  if (loading && !profile) {
+    return (
+      <div className="flex min-h-[320px] items-center justify-center">
+        <Spin size="large" tip="Đang tải hồ sơ cá nhân..." />
+      </div>
+    );
+  }
+
   if (!profile) return null;
 
-  const isLocked = profile.lockedUntil && new Date(profile.lockedUntil) > new Date();
-  const scoreColor =
-    profile.reputationScore >= 80
-      ? 'bg-emerald-500'
-      : profile.reputationScore >= 55
-        ? 'bg-amber-500'
-        : 'bg-rose-600';
+  const isStudent = profile.role === 'Student';
+  const isLocked = Boolean(profile.lockedUntil && new Date(profile.lockedUntil) > new Date());
+  const clampedScore = Math.min(100, Math.max(0, profile.reputationScore));
+  const scoreStrokeColor =
+    clampedScore >= 80
+      ? token.colorSuccess
+      : clampedScore >= 55
+        ? token.colorWarning
+        : token.colorError;
+
+  const adminInfoItems: DescriptionsProps['items'] = [
+    {
+      key: 'code',
+      label: isStudent ? 'Mã số sinh viên (MSSV)' : 'Mã tài khoản / Cán bộ',
+      children: profile.studentCode ? (
+        <Text code strong>
+          {profile.studentCode}
+        </Text>
+      ) : (
+        <Text type="secondary">Chưa cấp mã</Text>
+      ),
+    },
+    {
+      key: 'role',
+      label: 'Vai trò hệ thống',
+      children: (
+        <Tag color="orange" bordered={false} style={{ marginInlineEnd: 0 }}>
+          {getRoleDisplayLabel(profile.role)}
+        </Tag>
+      ),
+    },
+    {
+      key: 'fullName',
+      label: 'Họ và tên',
+      children: <Text strong>{profile.fullName}</Text>,
+    },
+    {
+      key: 'email',
+      label: 'Email nhà trường',
+      children: <Text copyable>{profile.email}</Text>,
+    },
+    {
+      key: 'phone',
+      label: 'Số điện thoại liên hệ',
+      children: profile.phoneNumber || <Text type="secondary">Chưa cập nhật</Text>,
+    },
+    {
+      key: 'faculty',
+      label: 'Khoa / Đơn vị trực thuộc',
+      children: profile.facultyName || <Text type="secondary">Chưa phân đơn vị</Text>,
+    },
+  ];
+
+  const tabItems: TabsProps['items'] = [
+    {
+      key: 'administrative',
+      label: (
+        <Space size={6}>
+          <UserOutlined aria-hidden="true" />
+          <span>Hồ sơ hành chính</span>
+        </Space>
+      ),
+      children: (
+        <div className="space-y-6 pt-1">
+          <Descriptions
+            bordered
+            size="middle"
+            column={{ xs: 1, sm: 2 }}
+            items={adminInfoItems}
+          />
+
+          <Divider orientation="left" plain style={{ marginBlock: 8 }}>
+            <Text type="secondary" style={{ fontSize: 13 }}>
+              Cập nhật thông tin liên hệ
+            </Text>
+          </Divider>
+
+          <Form<ProfileFormValues>
+            form={profileForm}
+            layout="vertical"
+            requiredMark={false}
+            initialValues={{
+              fullName: profile.fullName,
+              phoneNumber: profile.phoneNumber ?? '',
+              facultyId: profile.facultyId ?? undefined,
+            }}
+            onFinish={(values) => void handleSaveProfile(values)}
+          >
+            <Row gutter={16}>
+              <Col xs={24} sm={12}>
+                <Form.Item
+                  name="fullName"
+                  label="Họ và tên"
+                  rules={[{ required: true, message: 'Vui lòng nhập họ và tên.' }]}
+                >
+                  <Input
+                    prefix={<UserOutlined aria-hidden="true" style={{ opacity: 0.45 }} />}
+                    placeholder="Nhập họ và tên đầy đủ"
+                  />
+                </Form.Item>
+              </Col>
+
+              <Col xs={24} sm={12}>
+                <Form.Item name="phoneNumber" label="Số điện thoại">
+                  <Input
+                    type="tel"
+                    prefix={<PhoneOutlined aria-hidden="true" style={{ opacity: 0.45 }} />}
+                    placeholder="VD: 0901234567"
+                  />
+                </Form.Item>
+              </Col>
+
+              <Col xs={24}>
+                <Form.Item name="facultyId" label="Khoa / Viện trực thuộc">
+                  <Select
+                    showSearch
+                    allowClear
+                    optionFilterProp="label"
+                    placeholder="Chọn Khoa / Viện trực thuộc"
+                    options={facultyOptions}
+                  />
+                </Form.Item>
+              </Col>
+            </Row>
+
+            <div className="flex justify-end">
+              <Button
+                type="primary"
+                htmlType="submit"
+                loading={savingProfile}
+                icon={<SaveOutlined aria-hidden="true" />}
+              >
+                Lưu thông tin
+              </Button>
+            </div>
+          </Form>
+        </div>
+      ),
+    },
+    {
+      key: 'security',
+      label: (
+        <Space size={6}>
+          <KeyOutlined aria-hidden="true" />
+          <span>Bảo mật &amp; Đổi mật khẩu</span>
+        </Space>
+      ),
+      children: (
+        <div className="space-y-5 pt-1">
+          <Alert
+            type="info"
+            showIcon
+            message="Thu hồi phiên đăng nhập tự động"
+            description="Sau khi đổi mật khẩu thành công, toàn bộ các phiên đăng nhập cũ trên các thiết bị khác sẽ tự động bị thu hồi để bảo vệ tài khoản."
+          />
+
+          <Form<ChangePasswordFormValues>
+            form={passwordForm}
+            layout="vertical"
+            requiredMark={false}
+            onFinish={(values) => void handleChangePassword(values)}
+            style={{ maxWidth: 460 }}
+          >
+            <Form.Item
+              name="currentPassword"
+              label="Mật khẩu hiện tại"
+              rules={[{ required: true, message: 'Vui lòng nhập mật khẩu hiện tại.' }]}
+            >
+              <Input.Password
+                autoComplete="current-password"
+                prefix={<LockOutlined aria-hidden="true" style={{ opacity: 0.45 }} />}
+                placeholder="Nhập mật khẩu hiện tại"
+              />
+            </Form.Item>
+
+            <Form.Item
+              name="newPassword"
+              label="Mật khẩu mới"
+              rules={[
+                { required: true, message: 'Vui lòng nhập mật khẩu mới.' },
+                { min: 8, message: 'Mật khẩu mới phải có ít nhất 8 ký tự.' },
+              ]}
+            >
+              <Input.Password
+                autoComplete="new-password"
+                prefix={<LockOutlined aria-hidden="true" style={{ opacity: 0.45 }} />}
+                placeholder="Tối thiểu 8 ký tự"
+              />
+            </Form.Item>
+
+            <Form.Item
+              name="confirmPassword"
+              label="Xác nhận mật khẩu mới"
+              dependencies={['newPassword']}
+              rules={[
+                { required: true, message: 'Vui lòng xác nhận mật khẩu mới.' },
+                ({ getFieldValue }) => ({
+                  validator(_, value) {
+                    if (!value || getFieldValue('newPassword') === value) {
+                      return Promise.resolve();
+                    }
+                    return Promise.reject(new Error('Mật khẩu xác nhận không trùng khớp.'));
+                  },
+                }),
+              ]}
+            >
+              <Input.Password
+                autoComplete="new-password"
+                prefix={<LockOutlined aria-hidden="true" style={{ opacity: 0.45 }} />}
+                placeholder="Nhập lại mật khẩu mới"
+              />
+            </Form.Item>
+
+            <Form.Item style={{ marginBottom: 0 }}>
+              <Button
+                type="primary"
+                htmlType="submit"
+                loading={changingPassword}
+                icon={<KeyOutlined aria-hidden="true" />}
+              >
+                Đổi mật khẩu
+              </Button>
+            </Form.Item>
+          </Form>
+        </div>
+      ),
+    },
+    ...(isStudent
+      ? [
+          {
+            key: 'reputation-history',
+            label: (
+              <Space size={6}>
+                <HistoryOutlined aria-hidden="true" />
+                <span>Nhật ký Điểm uy tín ({reputationLogs.length})</span>
+              </Space>
+            ),
+            children: (
+              <div className="pt-2">
+                {reputationLogs.length === 0 ? (
+                  <Empty
+                    image={Empty.PRESENTED_IMAGE_SIMPLE}
+                    description="Chưa có biến động điểm uy tín. Tham dự đầy đủ sự kiện sẽ được cộng +5 điểm hồi phục."
+                  />
+                ) : (
+                  <Timeline items={timelineItems} />
+                )}
+              </div>
+            ),
+          },
+        ]
+      : []),
+  ];
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="space-y-5">
+      {/* Page Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#181512] dark:text-[#FAF6F3]">Hồ sơ cá nhân & Bảo mật</h1>
-          <p className="text-sm text-[#7A7068] dark:text-[#9C9289]">
-            Cập nhật thông tin tài khoản, ảnh đại diện và đổi mật khẩu.
-          </p>
+          <Title level={3} style={{ margin: 0, fontWeight: 700 }}>
+            Hồ sơ điện tử cá nhân
+          </Title>
+          <Text type="secondary" style={{ fontSize: 13.5 }}>
+            Quản lý thông tin hành chính, ảnh đại diện, bảo mật tài khoản và điểm uy tín tham dự.
+          </Text>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void refreshProfile()} disabled={loading}>
-          <RefreshCw className="h-3.5 w-3.5" />
+        <Button
+          icon={<ReloadOutlined aria-hidden="true" />}
+          loading={loading}
+          onClick={() => void refreshProfile()}
+        >
           Làm mới
         </Button>
       </div>
 
-      {/* Overview & Avatar */}
-      <Card className="space-y-5">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-4">
-            <div className="relative h-16 w-16 shrink-0">
-              {profile.avatarUrl ? (
-                <img
-                  src={profile.avatarUrl}
-                  alt={profile.fullName}
-                  className="h-16 w-16 rounded-2xl object-cover ring-2 ring-brand-100"
-                />
-              ) : (
-                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-50 text-brand-700">
-                  <UserCircle2 className="h-9 w-9" />
-                </div>
-              )}
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-lg font-bold text-[#181512] dark:text-[#FAF6F3]">{profile.fullName}</h2>
-                <Badge tone="brand">{getRoleDisplayLabel(profile.role)}</Badge>
-                {profile.studentCode && (
-                  <Badge tone="neutral">{profile.studentCode}</Badge>
-                )}
-              </div>
-              <p className="text-sm text-[#7A7068] dark:text-[#9C9289]">{profile.email}</p>
-              {profile.facultyName && (
-                <p className="text-xs font-medium text-brand-700 dark:text-brand-400">{profile.facultyName}</p>
-              )}
-            </div>
-          </div>
+      <Row gutter={[20, 20]} align="top">
+        {/* Left Identity & Reputation Column */}
+        <Col xs={24} lg={8}>
+          <Space direction="vertical" size={16} style={{ width: '100%' }}>
+            <Card>
+              <div className="flex flex-col items-center text-center">
+                <Avatar
+                  size={84}
+                  src={profile.avatarUrl && !avatarFailed ? profile.avatarUrl : undefined}
+                  onError={() => {
+                    setAvatarFailed(true);
+                    return true;
+                  }}
+                  style={{
+                    backgroundColor: token.colorPrimaryBg,
+                    color: token.colorPrimary,
+                    fontWeight: 700,
+                    fontSize: 28,
+                    border: `1px solid ${token.colorBorderSecondary}`,
+                  }}
+                >
+                  {getInitials(profile.fullName)}
+                </Avatar>
 
-          <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#E2DAD1] bg-white px-3.5 py-2 text-xs font-semibold text-[#3F3832] hover:bg-[#FAF7F4] dark:border-[#38322D] dark:text-[#D5CCC4] dark:hover:bg-[#221F1C] dark:bg-[#161412]">
-            <Camera className="h-4 w-4 text-brand-600" />
-            {uploadingAvatar ? 'Đang tải ảnh...' : 'Đổi ảnh đại diện'}
-            <input
-              type="file"
-              accept=".jpg,.jpeg,.png,.webp"
-              disabled={uploadingAvatar}
-              className="hidden"
-              onChange={handleAvatarChange}
-            />
-          </label>
-        </div>
+                <Title level={4} style={{ marginTop: 14, marginBottom: 4 }}>
+                  {profile.fullName}
+                </Title>
+                <Text type="secondary" style={{ fontSize: 13 }}>
+                  {profile.email}
+                </Text>
 
-        {profile.role === 'Student' && (
-          <div className="space-y-2 rounded-xl border border-[#EFEAE4] p-4 dark:border-[#2B2623]">
-            <div className="flex items-center justify-between text-sm">
-              <span className="flex items-center gap-1.5 font-semibold text-[#2E2924] dark:text-[#E4DDD7]">
-                <ShieldCheck className="h-4 w-4 text-brand-600" />
-                Điểm uy tín tham gia sự kiện
-              </span>
-              <span className="text-base font-bold text-[#181512] dark:text-[#FAF6F3]">{profile.reputationScore} / 100</span>
-            </div>
-            <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#EFEAE4] dark:bg-[#2B2623]">
-              <div
-                className={`h-full rounded-full transition-all ${scoreColor}`}
-                style={{ width: `${Math.min(100, Math.max(0, profile.reputationScore))}%` }}
-              />
-            </div>
-            <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">
-              Tham dự đầy đủ cộng +5 điểm (tối đa 100). Vắng không phép trừ 15 điểm, thiếu điểm danh ra cuối giờ trừ 10 điểm. Dưới 55 điểm sẽ bị khóa đăng ký 14 ngày.
-            </p>
-          </div>
-        )}
-
-        {isLocked && profile.lockedUntil && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
-            <Lock className="mt-0.5 h-5 w-5 shrink-0" />
-            <div>
-              <p className="font-semibold">Tài khoản đang bị tạm khóa quyền đăng ký sự kiện</p>
-              <p className="mt-0.5 text-xs">
-                Thời điểm mở khóa dự kiến: <strong>{formatDateTime(profile.lockedUntil)}</strong>.
-              </p>
-            </div>
-          </div>
-        )}
-      </Card>
-
-      {/* Reputation Ledger Timeline for Student */}
-      {profile.role === 'Student' && (
-        <Card className="space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="flex items-center gap-2 text-base font-bold text-[#181512] dark:text-[#FAF6F3]">
-              <History className="h-4 w-4 text-brand-600" />
-              Sổ cái Lịch sử Điểm Uy tín
-            </h3>
-            <span className="text-xs text-[#7A7068] dark:text-[#9C9289]">{reputationLogs.length} biến động</span>
-          </div>
-
-          {reputationLogs.length === 0 ? (
-            <p className="rounded-xl bg-[#F7F4F0] p-4 text-center text-xs text-[#7A7068] dark:bg-[#211E1B] dark:text-[#9C9289]">
-              Chưa có lịch sử cộng/trừ điểm uy tín. Tham dự đầy đủ sự kiện sẽ được cộng +5 điểm hồi phục.
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              {reputationLogs.map((log) => {
-                const isPositive = log.delta >= 0;
-                const meta = reasonMeta[log.reasonType] ?? {
-                  label: log.reasonType,
-                  defaultTone: isPositive ? 'success' : 'danger',
-                };
-                const badgeTone = isPositive ? 'success' : 'danger';
-                const deltaText = `${isPositive ? '+' : ''}${log.delta}`;
-
-                return (
-                  <div
-                    key={log.id}
-                    className="flex flex-col gap-2 rounded-xl border border-[#EFEAE4] bg-[#FAF7F4] p-3.5 sm:flex-row sm:items-center sm:justify-between dark:border-[#2B2623] dark:bg-[#211E1B]/80"
+                <Space size={6} wrap style={{ marginTop: 12, justifyContent: 'center' }}>
+                  <Tag
+                    color="orange"
+                    bordered={false}
+                    icon={<SafetyCertificateOutlined aria-hidden="true" />}
+                    style={{ marginInlineEnd: 0 }}
                   >
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge tone={badgeTone}>
-                          <span className="inline-flex items-center gap-1">
-                            {isPositive ? (
-                              <TrendingUp className="h-3 w-3" />
-                            ) : (
-                              <TrendingDown className="h-3 w-3" />
-                            )}
-                            {deltaText} {meta.label}
-                          </span>
-                        </Badge>
-                        <span className="text-xs text-[#8A8078] dark:text-[#8E847C]">{formatDateTime(log.createdAt)}</span>
-                      </div>
-                      {log.eventTitle && (
-                        <p className="text-xs font-semibold text-[#2E2924] dark:text-[#E4DDD7]">{log.eventTitle}</p>
-                      )}
-                      <p className="text-xs text-[#5C534D] dark:text-[#C7BEB6]">{log.note}</p>
-                    </div>
-                    <div className="shrink-0 text-left sm:text-right">
-                      <p className="text-[11px] text-[#8A8078] dark:text-[#8E847C]">Điểm sau biến động</p>
-                      <p className="text-sm font-bold text-[#181512] dark:text-[#FAF6F3]">{log.scoreAfter} / 100</p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </Card>
-      )}
+                    {getRoleDisplayLabel(profile.role)}
+                  </Tag>
+                  {profile.studentCode ? (
+                    <Tag bordered={false} style={{ marginInlineEnd: 0 }}>
+                      {profile.studentCode}
+                    </Tag>
+                  ) : null}
+                </Space>
 
-      {/* Edit Personal Info Form */}
-      <Card>
-        <h3 className="mb-4 text-base font-bold text-[#181512] dark:text-[#FAF6F3]">Thông tin cá nhân</h3>
-        <form onSubmit={handleSaveProfile} className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">Họ và tên *</label>
-              <input
-                type="text"
-                required
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                className="w-full rounded-lg border border-[#E2DAD1] px-3 py-2 text-sm focus:border-brand-500 focus:outline-none dark:border-[#38322D]"
-              />
-            </div>
+                {profile.facultyName ? (
+                  <Text
+                    type="secondary"
+                    style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.4 }}
+                  >
+                    {profile.facultyName}
+                  </Text>
+                ) : null}
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">Số điện thoại</label>
-              <input
-                type="tel"
-                value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)}
-                placeholder="VD: 0901234567"
-                className="w-full rounded-lg border border-[#E2DAD1] px-3 py-2 text-sm focus:border-brand-500 focus:outline-none dark:border-[#38322D]"
-              />
-            </div>
+                <Divider style={{ marginBlock: 16 }} />
 
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">Khoa / Viện</label>
-              <select
-                value={facultyId}
-                onChange={(e) => setFacultyId(e.target.value)}
-                className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none dark:border-[#38322D] dark:bg-[#161412]"
+                <div className="flex w-full items-center justify-between text-left text-xs">
+                  <Text type="secondary">Trạng thái tài khoản</Text>
+                  <Badge
+                    status={isLocked ? 'error' : 'success'}
+                    text={isLocked ? 'Tạm khóa đăng ký' : 'Đang hoạt động'}
+                  />
+                </div>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.webp"
+                  className="hidden"
+                  onChange={(e) => void handleAvatarChange(e)}
+                />
+
+                <Button
+                  block
+                  style={{ marginTop: 16 }}
+                  icon={<CameraOutlined aria-hidden="true" />}
+                  loading={uploadingAvatar}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  {uploadingAvatar ? 'Đang tải ảnh...' : 'Đổi ảnh đại diện'}
+                </Button>
+              </div>
+            </Card>
+
+            {isStudent ? (
+              <Card
+                title={
+                  <Space size={6}>
+                    <SafetyOutlined
+                      aria-hidden="true"
+                      style={{ color: token.colorPrimary }}
+                    />
+                    <span>Điểm uy tín sinh viên</span>
+                  </Space>
+                }
               >
-                <option value="">-- Không chọn / Chưa phân khoa --</option>
-                {faculties.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.code} — {f.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+                <div className="space-y-3">
+                  <Statistic
+                    value={profile.reputationScore}
+                    suffix="/ 100"
+                    valueStyle={{
+                      fontSize: 30,
+                      fontWeight: 700,
+                      color: scoreStrokeColor,
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  />
+                  <Progress
+                    percent={clampedScore}
+                    strokeColor={scoreStrokeColor}
+                    showInfo={false}
+                    size="small"
+                  />
+                  <Text
+                    type="secondary"
+                    style={{ display: 'block', fontSize: 12, lineHeight: 1.55 }}
+                  >
+                    Tham dự đầy đủ cộng +5 điểm (tối đa 100). Vắng không phép trừ 15 điểm, thiếu
+                    điểm danh ra cuối giờ trừ 10 điểm. Dưới 55 điểm sẽ tạm khóa đăng ký 14 ngày.
+                  </Text>
 
-          <div className="flex justify-end">
-            <Button type="submit" disabled={savingProfile}>
-              <Save className="h-4 w-4" />
-              {savingProfile ? 'Đang lưu...' : 'Lưu thông tin'}
-            </Button>
-          </div>
-        </form>
-      </Card>
+                  {isLocked && profile.lockedUntil ? (
+                    <Alert
+                      type="error"
+                      showIcon
+                      message="Tạm khóa đăng ký sự kiện"
+                      description={`Dự kiến mở khóa: ${formatDateTime(profile.lockedUntil)}`}
+                    />
+                  ) : null}
+                </div>
+              </Card>
+            ) : null}
+          </Space>
+        </Col>
 
-      {/* Change Password Form */}
-      <Card>
-        <h3 className="mb-4 flex items-center gap-2 text-base font-bold text-[#181512] dark:text-[#FAF6F3]">
-          <KeyRound className="h-4 w-4 text-brand-600" />
-          Đổi mật khẩu
-        </h3>
-        <form onSubmit={handleChangePassword} className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">Mật khẩu hiện tại *</label>
-              <input
-                type="password"
-                required
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                className="w-full rounded-lg border border-[#E2DAD1] px-3 py-2 text-sm focus:border-brand-500 focus:outline-none dark:border-[#38322D]"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">Mật khẩu mới (≥ 8 ký tự) *</label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                className="w-full rounded-lg border border-[#E2DAD1] px-3 py-2 text-sm focus:border-brand-500 focus:outline-none dark:border-[#38322D]"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">Xác nhận mật khẩu mới *</label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                className="w-full rounded-lg border border-[#E2DAD1] px-3 py-2 text-sm focus:border-brand-500 focus:outline-none dark:border-[#38322D]"
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-end">
-            <Button type="submit" variant="secondary" disabled={changingPassword}>
-              <KeyRound className="h-4 w-4" />
-              {changingPassword ? 'Đang cập nhật...' : 'Đổi mật khẩu'}
-            </Button>
-          </div>
-        </form>
-      </Card>
+        {/* Right Tabs Column */}
+        <Col xs={24} lg={16}>
+          <Card>
+            <Tabs defaultActiveKey="administrative" items={tabItems} />
+          </Card>
+        </Col>
+      </Row>
     </div>
   );
 }

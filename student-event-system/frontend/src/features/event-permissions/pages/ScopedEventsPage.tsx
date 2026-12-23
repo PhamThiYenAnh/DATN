@@ -1,17 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  CalendarDays,
-  Crown,
-  QrCode,
-  ScanLine,
-  ShieldCheck,
-  Users,
-} from 'lucide-react';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { SkeletonRow } from '@/components/ui/Skeleton';
+  CrownOutlined,
+  QrcodeOutlined,
+  SafetyOutlined,
+  ScanOutlined,
+  TeamOutlined,
+} from '@ant-design/icons';
+import { Badge, Button, Card, Empty, Space, Table, Tag, Typography } from 'antd';
+import type { TableColumnsType } from 'antd';
 import { eventPermissionsApi } from '@/features/event-permissions/api';
 import {
   EVENT_PERMISSION_META,
@@ -22,123 +19,178 @@ import { toast } from '@/store/toastStore';
 import { formatDateTime } from '@/utils/formatDate';
 import { getEventStatusLabel } from '@/utils/labels';
 
+const { Title, Text } = Typography;
+
 export function ScopedEventsPage() {
   const [items, setItems] = useState<ScopedEventSummaryItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
     setLoading(true);
     eventPermissionsApi
       .getMyScopedEvents()
-      .then(setItems)
-      .catch((err) => {
-        toast.error(err instanceof Error ? err.message : 'Không tải được danh sách sự kiện được phân quyền.');
+      .then((res) => {
+        if (active) setItems(res);
       })
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (active) {
+          toast.error(
+            err instanceof Error
+              ? err.message
+              : 'Không tải được danh sách sự kiện được phân quyền.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  if (loading) {
-    return <SkeletonRow variant="card" count={3} />;
-  }
+  const columns: TableColumnsType<ScopedEventSummaryItem> = [
+    {
+      title: 'Sự kiện & Vai trò được giao',
+      key: 'event',
+      render: (_, { event: ev, staffRoleLabel }) => (
+        <div className="min-w-[240px] space-y-1">
+          <Space size={6} wrap>
+            <Tag color="orange" bordered={false} style={{ marginInlineEnd: 0, fontWeight: 600 }}>
+              {staffRoleLabel || 'Nhân sự sự kiện'}
+            </Tag>
+            <Badge
+              status={ev.status === 'Approved' ? 'success' : 'default'}
+              text={<Text type="secondary" style={{ fontSize: 12 }}>{getEventStatusLabel(ev.status)}</Text>}
+            />
+            {(ev.vipCapacity ?? 0) > 0 ? (
+              <Tag
+                color="gold"
+                bordered={false}
+                icon={<CrownOutlined aria-hidden="true" />}
+                style={{ marginInlineEnd: 0, fontSize: 11 }}
+              >
+                VIP {ev.vipOccupiedCount ?? 0}/{ev.vipCapacity}
+              </Tag>
+            ) : null}
+          </Space>
+          <Text strong style={{ display: 'block', fontSize: 14 }}>
+            {ev.title}
+          </Text>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {ev.facultyName}
+          </Text>
+        </div>
+      ),
+    },
+    {
+      title: 'Thời gian & Địa điểm',
+      key: 'schedule',
+      width: 220,
+      render: (_, { event: ev }) => (
+        <div className="space-y-0.5 text-xs">
+          <div className="tabular-nums font-medium">{formatDateTime(ev.startTime)}</div>
+          <Text type="secondary" ellipsis style={{ display: 'block', maxWidth: 200, fontSize: 12 }}>
+            {ev.locationName}
+          </Text>
+        </div>
+      ),
+    },
+    {
+      title: 'Phạm vi quyền trên sự kiện',
+      key: 'permissions',
+      width: 250,
+      render: (_, { myEffectivePermissions }) => (
+        <Space size={[4, 4]} wrap>
+          {myEffectivePermissions.map((flag) => {
+            const meta = EVENT_PERMISSION_META.find((m) => m.key === flag);
+            return (
+              <Tag key={flag} bordered={false} style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                {meta?.shortLabel ?? flag}
+              </Tag>
+            );
+          })}
+        </Space>
+      ),
+    },
+    {
+      title: 'Tác nghiệp',
+      key: 'actions',
+      width: 290,
+      align: 'right',
+      render: (_, { event: ev, myEffectivePermissions }) => {
+        const canManageCenter =
+          hasEventPermission(myEffectivePermissions, 'ManageRegistrationsAndAppeals') ||
+          hasEventPermission(myEffectivePermissions, 'ManageVip') ||
+          hasEventPermission(myEffectivePermissions, 'ManagePermissions');
+        const canLiveQr = hasEventPermission(myEffectivePermissions, 'ProjectLiveQr');
+        const canScan = hasEventPermission(myEffectivePermissions, 'OperateScanner');
+
+        return (
+          <Space size={6} wrap>
+            {canManageCenter ? (
+              <Link to={`/scoped-events/${ev.id}/manage`}>
+                <Button type="primary" size="small" icon={<TeamOutlined aria-hidden="true" />}>
+                  Trung tâm Điều hành
+                </Button>
+              </Link>
+            ) : null}
+            {canScan ? (
+              <Link to={`/scoped-events/scan-ticket?eventId=${ev.id}`}>
+                <Button size="small" icon={<ScanOutlined aria-hidden="true" />}>
+                  Trạm Soát Vé
+                </Button>
+              </Link>
+            ) : null}
+            {canLiveQr ? (
+              <Link to={`/scoped-events/${ev.id}/live-qr`}>
+                <Button size="small" icon={<QrcodeOutlined aria-hidden="true" />}>
+                  Chiếu QR 30s
+                </Button>
+              </Link>
+            ) : null}
+          </Space>
+        );
+      },
+    },
+  ];
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="flex items-center gap-2 text-2xl font-bold text-[#181512] dark:text-white">
-          <ShieldCheck className="h-6 w-6 text-[#F36F21]" aria-hidden="true" />
-          Sự kiện được phân quyền
-        </h1>
-        <p className="mt-0.5 text-sm text-[#7A7068] dark:text-[#9C9289]">
-          Danh sách các sự kiện mà Ban tổ chức đã giao nhiệm vụ riêng cho bạn. Các thao tác được mở đúng theo phạm vi quyền của từng sự kiện.
-        </p>
+      <div className="space-y-1">
+        <Space size={8} align="center">
+          <SafetyOutlined aria-hidden="true" style={{ fontSize: 20, color: '#F36F21' }} />
+          <Title level={3} style={{ margin: 0, fontWeight: 700 }}>
+            Sự kiện được phân quyền
+          </Title>
+        </Space>
+        <Text type="secondary" style={{ display: 'block', fontSize: 13.5 }}>
+          Danh sách các sự kiện Ban tổ chức đã giao nhiệm vụ cô lập cho bạn. Các nút tác nghiệp hiển
+          thị đúng theo phạm vi quyền của từng sự kiện.
+        </Text>
       </div>
 
-      {items.length === 0 ? (
-        <Card className="py-10 text-center text-sm text-[#7A7068] dark:text-[#9C9289]">
-          <CalendarDays className="mx-auto mb-2 h-8 w-8 text-[#8A8078]" aria-hidden="true" />
-          Bạn hiện chưa được phân quyền điều hành hoặc hỗ trợ riêng trên sự kiện nào.
-        </Card>
-      ) : (
-        <div className="space-y-3">
-          {items.map(({ event: ev, staffRoleLabel, myEffectivePermissions }) => {
-            const canManageCenter =
-              hasEventPermission(myEffectivePermissions, 'ManageRegistrationsAndAppeals') ||
-              hasEventPermission(myEffectivePermissions, 'ManageVip') ||
-              hasEventPermission(myEffectivePermissions, 'ManagePermissions');
-            const canLiveQr = hasEventPermission(myEffectivePermissions, 'ProjectLiveQr');
-            const canScan = hasEventPermission(myEffectivePermissions, 'OperateScanner');
-
-            return (
-              <Card
-                key={ev.id}
-                className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between"
-              >
-                <div className="min-w-0 flex-1 space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone="brand">{staffRoleLabel || 'Nhân sự sự kiện'}</Badge>
-                    <Badge tone={ev.status === 'Approved' ? 'success' : 'neutral'}>
-                      {getEventStatusLabel(ev.status)}
-                    </Badge>
-                    {(ev.vipCapacity ?? 0) > 0 && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">
-                        <Crown className="h-3 w-3" aria-hidden="true" />
-                        VIP: {ev.vipOccupiedCount ?? 0}/{ev.vipCapacity} ghế
-                      </span>
-                    )}
-                  </div>
-
-                  <h2 className="text-base font-bold text-[#181512] dark:text-white">{ev.title}</h2>
-
-                  <p className="text-xs text-[#5C534D] dark:text-[#9C9289]">
-                    {formatDateTime(ev.startTime)} · {ev.locationName} · {ev.facultyName}
-                  </p>
-
-                  <div className="flex flex-wrap gap-1.5 pt-0.5">
-                    {myEffectivePermissions.map((flag) => {
-                      const meta = EVENT_PERMISSION_META.find((m) => m.key === flag);
-                      return (
-                        <span
-                          key={flag}
-                          className="rounded-md bg-[#F3EFEA] px-2 py-0.5 text-[11px] font-semibold text-[#3F3832] dark:bg-[#272320] dark:text-[#D5CCC4]"
-                        >
-                          {meta?.shortLabel ?? flag}
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="flex shrink-0 flex-wrap items-center gap-2">
-                  {canManageCenter && (
-                    <Link to={`/scoped-events/${ev.id}/manage`}>
-                      <Button size="sm">
-                        <Users className="h-4 w-4" aria-hidden="true" />
-                        Trung tâm Điều hành
-                      </Button>
-                    </Link>
-                  )}
-                  {canScan && (
-                    <Link to={`/scoped-events/scan-ticket?eventId=${ev.id}`}>
-                      <Button variant="outline" size="sm">
-                        <ScanLine className="h-4 w-4 text-[#F36F21]" aria-hidden="true" />
-                        Trạm Soát Vé
-                      </Button>
-                    </Link>
-                  )}
-                  {canLiveQr && (
-                    <Link to={`/scoped-events/${ev.id}/live-qr`}>
-                      <Button variant="outline" size="sm">
-                        <QrCode className="h-4 w-4" aria-hidden="true" />
-                        Chiếu QR 30s
-                      </Button>
-                    </Link>
-                  )}
-                </div>
-              </Card>
-            );
-          })}
-        </div>
-      )}
+      <Card styles={{ body: { padding: 0 } }}>
+        <Table<ScopedEventSummaryItem>
+          rowKey={(record) => record.event.id}
+          loading={loading}
+          columns={columns}
+          dataSource={items}
+          pagination={items.length > 10 ? { pageSize: 10, showSizeChanger: false } : false}
+          scroll={{ x: 900 }}
+          size="middle"
+          locale={{
+            emptyText: (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="Bạn hiện chưa được phân quyền điều hành hoặc hỗ trợ riêng trên sự kiện nào."
+              />
+            ),
+          }}
+        />
+      </Card>
     </div>
   );
 }

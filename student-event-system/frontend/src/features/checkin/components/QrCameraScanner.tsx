@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
-import { Camera, CameraOff } from 'lucide-react';
-import { Button } from '@/components/ui/Button';
+import { Alert, Button, Typography } from 'antd';
+import { CameraOutlined, StopOutlined } from '@ant-design/icons';
+
+const { Text } = Typography;
 
 interface QrCameraScannerProps {
   onScan: (decodedText: string) => void;
@@ -70,19 +72,27 @@ export function QrCameraScanner({ onScan, cooldownMs = 2500 }: QrCameraScannerPr
   }, []);
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold uppercase tracking-wide text-[#7A7068] dark:text-[#9C9289]">
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <Text type="secondary" className="text-xs font-semibold uppercase tracking-wide">
           Quét mã QR bằng Camera
-        </span>
+        </Text>
         {active ? (
-          <Button type="button" variant="outline" size="sm" onClick={stopCamera}>
-            <CameraOff className="h-4 w-4" />
+          <Button
+            size="small"
+            danger
+            icon={<StopOutlined aria-hidden="true" />}
+            onClick={() => void stopCamera()}
+          >
             Tắt Camera
           </Button>
         ) : (
-          <Button type="button" size="sm" onClick={startCamera}>
-            <Camera className="h-4 w-4" />
+          <Button
+            size="small"
+            type="default"
+            icon={<CameraOutlined aria-hidden="true" />}
+            onClick={() => void startCamera()}
+          >
             Bật Camera quét QR
           </Button>
         )}
@@ -90,14 +100,10 @@ export function QrCameraScanner({ onScan, cooldownMs = 2500 }: QrCameraScannerPr
 
       <div
         id={regionId}
-        className="min-h-[48px] w-full overflow-hidden rounded-2xl border border-dashed border-[#E2DAD1] bg-[#181512]/5 dark:bg-[#211E1B] dark:border-[#38322D]"
+        className="min-h-[48px] w-full overflow-hidden rounded-lg border border-dashed border-gray-300 bg-gray-50 dark:border-[#282D37] dark:bg-[#1E222B]"
       />
 
-      {cameraError && (
-        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          {cameraError}
-        </p>
-      )}
+      {cameraError && <Alert type="warning" showIcon message={cameraError} />}
     </div>
   );
 }

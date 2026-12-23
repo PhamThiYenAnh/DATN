@@ -3,9 +3,9 @@ import { DnuPortalShell } from './DnuPortalShell';
 import { PublicLayout } from './PublicLayout';
 
 export function EventsShellLayout() {
-  const { accessToken, user } = useAuthStore();
+  const isAuthenticated = useAuthStore((s) => Boolean(s.accessToken && s.user));
 
-  if (accessToken && user) {
+  if (isAuthenticated) {
     return <DnuPortalShell />;
   }
 

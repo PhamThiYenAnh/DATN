@@ -15,11 +15,17 @@ import {
   useMap,
   useMapEvents,
 } from 'react-leaflet';
-import { CheckCircle2, Crosshair, MapPin, Navigation, ShieldAlert } from 'lucide-react';
-import { Button } from '@/components/ui/Button';
+import { Alert, Button, Tag, Typography } from 'antd';
+import {
+  AimOutlined,
+  CompassOutlined,
+  EnvironmentOutlined,
+} from '@ant-design/icons';
 import { calculateHaversineMeters, DEFAULT_CAMPUS_COORDS } from '@/utils/geo';
 import { toast } from '@/store/toastStore';
 import { cn } from '@/utils/cn';
+
+const { Text } = Typography;
 
 // Configure Leaflet default marker icon URLs cleanly for Vite production & dev bundles
 const venueIcon = new L.Icon({
@@ -186,25 +192,23 @@ export function EventLocationMap({
     <div className={cn('space-y-2.5', className)}>
       {/* Top Info & Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex flex-wrap items-center gap-2 text-[#5C534D] dark:text-[#C7BEB6]">
-          <span className="inline-flex items-center gap-1 font-semibold text-[#181512] dark:text-[#FAF6F3]">
-            <MapPin className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400" />
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-gray-900 dark:text-gray-100">
+            <EnvironmentOutlined aria-hidden="true" className="text-[#F36F21]" />
             {editable ? 'Nhấn lên bản đồ hoặc kéo ghim để chọn vị trí' : locationName}
           </span>
-          <span className="rounded-md bg-brand-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-brand-700 dark:bg-brand-500/20 dark:text-brand-300">
+          <Tag color="orange" className="m-0 font-mono text-[11px]">
             Bán kính: {safeRadius}m
-          </span>
+          </Tag>
         </div>
 
         {showLocateButton && editable && (
           <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={locating}
+            size="small"
+            loading={locating}
+            icon={<AimOutlined aria-hidden="true" />}
             onClick={handleLocateCurrentGps}
           >
-            <Crosshair className="h-3.5 w-3.5" />
             {locating ? 'Đang định vị...' : 'Định vị GPS hiện tại'}
           </Button>
         )}
@@ -212,38 +216,32 @@ export function EventLocationMap({
 
       {/* Live Distance Comparison Banner when student position is shown */}
       {distanceInfo && studentPosition && (
-        <div
-          className={cn(
-            'flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-medium',
-            distanceInfo.isWithin
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300'
-              : 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-300'
-          )}
-        >
-          <span className="inline-flex items-center gap-1.5">
-            {distanceInfo.isWithin ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-            ) : (
-              <ShieldAlert className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
-            )}
-            <span>
-              {studentPosition.label ? `${studentPosition.label}: ` : 'Vị trí của bạn: '}
-              cách hội trường <strong>{distanceInfo.distance}m</strong>{' '}
-              {distanceInfo.isWithin
-                ? `(Hợp lệ trong bán kính ${safeRadius}m)`
-                : `(Vượt quá bán kính cho phép ${safeRadius}m)`}
-            </span>
-          </span>
-          {studentPosition.accuracy != null && (
-            <span className="font-mono text-[11px] opacity-80">±{studentPosition.accuracy}m</span>
-          )}
-        </div>
+        <Alert
+          type={distanceInfo.isWithin ? 'success' : 'error'}
+          showIcon
+          message={
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span>
+                {studentPosition.label ? `${studentPosition.label}: ` : 'Vị trí của bạn: '}
+                cách hội trường <strong>{distanceInfo.distance}m</strong>{' '}
+                {distanceInfo.isWithin
+                  ? `(Hợp lệ trong bán kính ${safeRadius}m)`
+                  : `(Vượt quá bán kính cho phép ${safeRadius}m)`}
+              </span>
+              {studentPosition.accuracy != null && (
+                <Text code className="text-[11px]">
+                  ±{studentPosition.accuracy}m
+                </Text>
+              )}
+            </div>
+          }
+        />
       )}
 
       {/* Isolated Stacking Context Map Container so Leaflet panes never overlap modals/headers */}
       <div
         className={cn(
-          'relative z-0 isolate w-full overflow-hidden rounded-xl border border-[#EFEAE4] bg-[#F7F4F0] shadow-inner dark:border-[#2B2623] dark:bg-[#211E1B]',
+          'relative z-0 isolate w-full overflow-hidden rounded-lg border border-gray-200 bg-gray-50 dark:border-[#282D37] dark:bg-[#1E222B]',
           heightClass
         )}
       >
@@ -287,11 +285,11 @@ export function EventLocationMap({
           >
             <Popup>
               <div className="space-y-1 text-xs">
-                <p className="font-bold text-[#181512] dark:text-[#FAF6F3]">{locationName}</p>
-                <p className="font-mono text-[11px] text-[#5C534D] dark:text-[#C7BEB6]">
+                <p className="font-bold text-gray-900">{locationName}</p>
+                <p className="font-mono text-[11px] text-gray-600">
                   {effectiveCenter[0].toFixed(6)}, {effectiveCenter[1].toFixed(6)}
                 </p>
-                <p className="font-semibold text-brand-700">
+                <p className="font-semibold text-[#D8530A]">
                   Vùng điểm danh hợp lệ: {safeRadius}m
                 </p>
               </div>
@@ -303,8 +301,8 @@ export function EventLocationMap({
             center={effectiveCenter}
             radius={safeRadius}
             pathOptions={{
-              color: distanceInfo && !distanceInfo.isWithin ? '#e11d48' : '#F36F21',
-              fillColor: distanceInfo && !distanceInfo.isWithin ? '#fb7185' : '#ff8b42',
+              color: distanceInfo && !distanceInfo.isWithin ? '#DC2626' : '#F36F21',
+              fillColor: distanceInfo && !distanceInfo.isWithin ? '#F87171' : '#FF8B42',
               fillOpacity: 0.18,
               weight: 2.2,
               dashArray: editable ? '6 4' : undefined,
@@ -317,7 +315,7 @@ export function EventLocationMap({
               <Polyline
                 positions={[effectiveCenter, [studentPosition.lat, studentPosition.lng]]}
                 pathOptions={{
-                  color: distanceInfo?.isWithin ? '#059669' : '#e11d48',
+                  color: distanceInfo?.isWithin ? '#16A34A' : '#DC2626',
                   weight: 2,
                   dashArray: '5 6',
                 }}
@@ -328,24 +326,24 @@ export function EventLocationMap({
                 pathOptions={{
                   color: '#ffffff',
                   weight: 3,
-                  fillColor: distanceInfo?.isWithin ? '#10b981' : '#e11d48',
+                  fillColor: distanceInfo?.isWithin ? '#16A34A' : '#DC2626',
                   fillOpacity: 1,
                 }}
               >
                 <Popup>
                   <div className="space-y-0.5 text-xs">
-                    <p className="font-bold text-[#181512] dark:text-[#FAF6F3]">
+                    <p className="font-bold text-gray-900">
                       {studentPosition.label || 'Vị trí sinh viên'}
                     </p>
-                    <p className="font-mono text-[11px] text-[#5C534D] dark:text-[#C7BEB6]">
+                    <p className="font-mono text-[11px] text-gray-600">
                       {studentPosition.lat.toFixed(6)}, {studentPosition.lng.toFixed(6)}
                     </p>
                     {distanceInfo && (
                       <p
                         className={
                           distanceInfo.isWithin
-                            ? 'font-semibold text-emerald-700'
-                            : 'font-semibold text-rose-700'
+                            ? 'font-semibold text-green-700'
+                            : 'font-semibold text-red-700'
                         }
                       >
                         Cách hội trường: {distanceInfo.distance}m
@@ -360,7 +358,7 @@ export function EventLocationMap({
       </div>
 
       {/* Bottom Legend & Coordinate Readout */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#7A7068] dark:text-[#9C9289]">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500 dark:text-gray-400">
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1">
             <span className="h-2.5 w-2.5 rounded-full border border-[#F36F21] bg-[#F36F21]/30" />
@@ -368,11 +366,9 @@ export function EventLocationMap({
           </span>
           {studentPosition && (
             <span className="inline-flex items-center gap-1">
-              <Navigation
-                className={cn(
-                  'h-3 w-3',
-                  distanceInfo?.isWithin ? 'text-emerald-600' : 'text-rose-600'
-                )}
+              <CompassOutlined
+                aria-hidden="true"
+                className={distanceInfo?.isWithin ? 'text-green-600' : 'text-red-600'}
               />
               Vị trí sinh viên
             </span>

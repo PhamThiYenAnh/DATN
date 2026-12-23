@@ -1,26 +1,49 @@
-import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Download,
-  Edit3,
-  FileSpreadsheet,
-  Lock,
-  Search,
-  ShieldAlert,
-  Unlock,
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Col,
+  Divider,
+  Drawer,
+  Empty,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Popconfirm,
+  Row,
+  Select,
+  Space,
+  Spin,
+  Statistic,
+  Switch,
+  Table,
+  Tag,
+  Timeline,
+  Typography,
   Upload,
-  UserPlus,
-  X,
-} from 'lucide-react';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { ConfirmModal } from '@/components/ui/ConfirmModal';
-import { SkeletonRow } from '@/components/ui/Skeleton';
+} from 'antd';
+import type { ColumnsType } from 'antd/es/table';
+import type { UploadFile } from 'antd/es/upload/interface';
+import {
+  DownloadOutlined,
+  EditOutlined,
+  FileExcelOutlined,
+  InboxOutlined,
+  LockOutlined,
+  ReloadOutlined,
+  SafetyOutlined,
+  UnlockOutlined,
+  UserAddOutlined,
+} from '@ant-design/icons';
 import { adminManagementApi } from '@/features/admin-management/api';
 import {
   AdminFacultyItem,
   AdminUserItem,
   StudentImportResult,
+  StudentImportRowError,
 } from '@/features/admin-management/types';
 import { authApi } from '@/features/auth/api';
 import { ReputationLogItem } from '@/features/auth/types';
@@ -29,16 +52,36 @@ import { toast } from '@/store/toastStore';
 import { formatDateTime } from '@/utils/formatDate';
 import { useDebounce } from '@/utils/useDebounce';
 
-function getRoleBadgeTone(role: UserRole): 'danger' | 'brand' | 'warning' | 'neutral' {
+const { Text } = Typography;
+const { Dragger } = Upload;
+
+interface UserFormValues {
+  role: UserRole;
+  studentCode?: string;
+  fullName: string;
+  email?: string;
+  password?: string;
+  phoneNumber?: string;
+  facultyId?: string;
+  isActive: boolean;
+}
+
+interface ReputationFormValues {
+  delta: number;
+  unlockAccount: boolean;
+  reason: string;
+}
+
+function getRoleTagColor(role: UserRole): string {
   switch (role) {
     case 'Admin':
-      return 'danger';
+      return 'red';
     case 'EventManager':
-      return 'brand';
+      return 'orange';
     case 'TicketScanner':
-      return 'warning';
+      return 'gold';
     default:
-      return 'neutral';
+      return 'blue';
   }
 }
 
@@ -46,37 +89,25 @@ export function AdminUsersPage() {
   const [users, setUsers] = useState<AdminUserItem[]>([]);
   const [faculties, setFaculties] = useState<AdminFacultyItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [busyUserId, setBusyUserId] = useState<string | null>(null);
 
-  // Filters & Pagination
+  // Filters & Server-side Pagination
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 350);
-  const [roleFilter, setRoleFilter] = useState<'' | UserRole>('');
-  const [facultyFilter, setFacultyFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'' | 'active' | 'inactive'>('');
+  const [roleFilter, setRoleFilter] = useState<UserRole | undefined>(undefined);
+  const [facultyFilter, setFacultyFilter] = useState<string | undefined>(undefined);
+  const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | undefined>(undefined);
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
 
-  // Create/Edit Modal
-  const [userModal, setUserModal] = useState<{ open: boolean; editing: AdminUserItem | null }>({
+  // Create / Edit User Drawer
+  const [userDrawer, setUserDrawer] = useState<{ open: boolean; editing: AdminUserItem | null }>({
     open: false,
     editing: null,
   });
-  const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({
-    studentCode: '',
-    email: '',
-    password: '',
-    fullName: '',
-    phoneNumber: '',
-    role: 'Student' as UserRole,
-    facultyId: '',
-    isActive: true,
-  });
-
-  // Status toggle confirmation
-  const [statusTarget, setStatusTarget] = useState<AdminUserItem | null>(null);
-  const [togglingStatus, setTogglingStatus] = useState(false);
+  const [savingUser, setSavingUser] = useState(false);
+  const [userForm] = Form.useForm<UserFormValues>();
+  const watchedRole = Form.useWatch('role', userForm) ?? 'Student';
 
   // Excel Import Modal
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -84,14 +115,12 @@ export function AdminUsersPage() {
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<StudentImportResult | null>(null);
 
-  // Reputation Adjustment Modal
+  // Reputation Drawer
   const [repTarget, setRepTarget] = useState<AdminUserItem | null>(null);
-  const [repDelta, setRepDelta] = useState('10');
-  const [repReason, setRepReason] = useState('');
-  const [repUnlock, setRepUnlock] = useState(false);
   const [repSaving, setRepSaving] = useState(false);
   const [repLogs, setRepLogs] = useState<ReputationLogItem[]>([]);
   const [repLogsLoading, setRepLogsLoading] = useState(false);
+  const [repForm] = Form.useForm<ReputationFormValues>();
 
   useEffect(() => {
     adminManagementApi
@@ -100,114 +129,118 @@ export function AdminUsersPage() {
       .catch(() => {});
   }, []);
 
-  async function loadUsers() {
+  const loadUsers = useCallback(async () => {
     setLoading(true);
     try {
       const res = await adminManagementApi.listUsers({
         search: debouncedSearch.trim() || undefined,
-        role: roleFilter || undefined,
-        facultyId: facultyFilter || undefined,
-        isActive: statusFilter === '' ? undefined : statusFilter === 'active',
+        role: roleFilter,
+        facultyId: facultyFilter,
+        isActive: statusFilter === undefined ? undefined : statusFilter === 'active',
         page,
         pageSize: 15,
       });
       setUsers(res.items);
-      setTotalPages(Math.max(1, res.totalPages));
       setTotalCount(res.totalCount);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Không tải được danh sách tài khoản.');
     } finally {
       setLoading(false);
     }
-  }
+  }, [debouncedSearch, roleFilter, facultyFilter, statusFilter, page]);
 
   useEffect(() => {
     void loadUsers();
-  }, [debouncedSearch, roleFilter, facultyFilter, statusFilter, page]);
+  }, [loadUsers]);
 
-  function openCreateModal() {
-    setForm({
+  const facultyOptions = useMemo(
+    () => faculties.map((f) => ({ value: f.id, label: `${f.code} — ${f.name}` })),
+    [faculties]
+  );
+
+  // --- Create / Edit User ---
+  function openCreateDrawer() {
+    userForm.resetFields();
+    userForm.setFieldsValue({
+      role: 'Student',
       studentCode: '',
+      fullName: '',
       email: '',
       password: '',
-      fullName: '',
       phoneNumber: '',
-      role: 'Student',
-      facultyId: '',
+      facultyId: undefined,
       isActive: true,
     });
-    setUserModal({ open: true, editing: null });
+    setUserDrawer({ open: true, editing: null });
   }
 
-  function openEditModal(u: AdminUserItem) {
-    setForm({
-      studentCode: u.studentCode ?? '',
-      email: u.email,
-      password: '',
-      fullName: u.fullName,
-      phoneNumber: u.phoneNumber ?? '',
+  function openEditDrawer(u: AdminUserItem) {
+    userForm.resetFields();
+    userForm.setFieldsValue({
       role: u.role,
-      facultyId: u.facultyId ?? '',
+      studentCode: u.studentCode ?? '',
+      fullName: u.fullName,
+      email: u.email,
+      phoneNumber: u.phoneNumber ?? '',
+      facultyId: u.facultyId ?? undefined,
       isActive: u.isActive,
     });
-    setUserModal({ open: true, editing: u });
+    setUserDrawer({ open: true, editing: u });
   }
 
-  async function handleSaveUser(e: FormEvent) {
-    e.preventDefault();
-    setSaving(true);
+  async function handleSaveUser(values: UserFormValues) {
+    setSavingUser(true);
     try {
-      if (userModal.editing) {
-        await adminManagementApi.updateUser(userModal.editing.id, {
-          studentCode: form.studentCode.trim() || null,
-          fullName: form.fullName,
-          phoneNumber: form.phoneNumber.trim() || null,
-          role: form.role,
-          facultyId: form.facultyId || null,
-          isActive: form.isActive,
+      if (userDrawer.editing) {
+        await adminManagementApi.updateUser(userDrawer.editing.id, {
+          studentCode: values.studentCode?.trim() || null,
+          fullName: values.fullName.trim(),
+          phoneNumber: values.phoneNumber?.trim() || null,
+          role: values.role,
+          facultyId: values.facultyId || null,
+          isActive: values.isActive,
         });
         toast.success('Cập nhật tài khoản thành công.');
       } else {
         await adminManagementApi.createUser({
-          studentCode: form.studentCode.trim() || null,
-          email: form.email,
-          password: form.password,
-          fullName: form.fullName,
-          phoneNumber: form.phoneNumber.trim() || null,
-          role: form.role,
-          facultyId: form.facultyId || null,
+          studentCode: values.studentCode?.trim() || null,
+          email: (values.email ?? '').trim(),
+          password: values.password ?? '',
+          fullName: values.fullName.trim(),
+          phoneNumber: values.phoneNumber?.trim() || null,
+          role: values.role,
+          facultyId: values.facultyId || null,
         });
         toast.success('Tạo tài khoản mới thành công.');
       }
-      setUserModal({ open: false, editing: null });
+      setUserDrawer({ open: false, editing: null });
       await loadUsers();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Lưu tài khoản thất bại.');
     } finally {
-      setSaving(false);
+      setSavingUser(false);
     }
   }
 
-  async function handleConfirmStatusToggle() {
-    if (!statusTarget) return;
-    setTogglingStatus(true);
+  async function handleToggleUserStatus(u: AdminUserItem) {
+    setBusyUserId(u.id);
     try {
-      const nextActive = !statusTarget.isActive;
-      await adminManagementApi.updateUserStatus(statusTarget.id, nextActive);
+      const nextActive = !u.isActive;
+      await adminManagementApi.updateUserStatus(u.id, nextActive);
       toast.success(
         nextActive
-          ? `Đã mở khóa tài khoản "${statusTarget.fullName}".`
-          : `Đã khóa tài khoản "${statusTarget.fullName}" và thu hồi toàn bộ phiên đăng nhập.`
+          ? `Đã mở khóa tài khoản "${u.fullName}".`
+          : `Đã khóa tài khoản "${u.fullName}" và thu hồi toàn bộ phiên đăng nhập.`
       );
-      setStatusTarget(null);
       await loadUsers();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Không thể thay đổi trạng thái tài khoản.');
     } finally {
-      setTogglingStatus(false);
+      setBusyUserId(null);
     }
   }
 
+  // --- Excel Import ---
   async function handleDownloadTemplate() {
     try {
       await adminManagementApi.downloadStudentImportTemplate();
@@ -217,14 +250,7 @@ export function AdminUsersPage() {
     }
   }
 
-  function handleImportFileSelect(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0] ?? null;
-    setImportFile(file);
-    setImportResult(null);
-  }
-
-  async function handleImportExcelSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function handleImportExcelSubmit() {
     if (!importFile) {
       toast.error('Vui lòng chọn tệp Excel (.xlsx).');
       return;
@@ -247,12 +273,16 @@ export function AdminUsersPage() {
     }
   }
 
-  async function openReputationModal(u: AdminUserItem) {
+  // --- Reputation Adjustment ---
+  async function openReputationDrawer(u: AdminUserItem) {
     const isCurrentlyLocked = Boolean(u.lockedUntil && new Date(u.lockedUntil) > new Date());
     setRepTarget(u);
-    setRepDelta('10');
-    setRepReason('');
-    setRepUnlock(isCurrentlyLocked);
+    repForm.resetFields();
+    repForm.setFieldsValue({
+      delta: 10,
+      unlockAccount: isCurrentlyLocked,
+      reason: '',
+    });
     setRepLogs([]);
     setRepLogsLoading(true);
     try {
@@ -265,25 +295,14 @@ export function AdminUsersPage() {
     }
   }
 
-  async function handleAdjustReputation(e: FormEvent) {
-    e.preventDefault();
+  async function handleAdjustReputation(values: ReputationFormValues) {
     if (!repTarget) return;
-    const parsedDelta = Number(repDelta);
-    if (!Number.isInteger(parsedDelta) || parsedDelta === 0 || parsedDelta < -100 || parsedDelta > 100) {
-      toast.error('Điểm điều chỉnh phải là số nguyên khác 0 trong khoảng -100 đến +100.');
-      return;
-    }
-    if (repReason.trim().length < 5) {
-      toast.error('Vui lòng nhập lý do điều chỉnh ít nhất 5 ký tự.');
-      return;
-    }
-
     setRepSaving(true);
     try {
       const updated = await adminManagementApi.adjustReputation(repTarget.id, {
-        delta: parsedDelta,
-        reason: repReason.trim(),
-        unlockAccount: repUnlock,
+        delta: values.delta,
+        reason: values.reason.trim(),
+        unlockAccount: Boolean(values.unlockAccount),
       });
       toast.success(
         `Đã điều chỉnh điểm uy tín của ${updated.fullName} thành ${updated.reputationScore}/100.`
@@ -297,634 +316,713 @@ export function AdminUsersPage() {
     }
   }
 
-  return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+  const uploadFileList: UploadFile[] = importFile
+    ? [{ uid: 'student-import-xlsx', name: importFile.name, status: 'done', size: importFile.size }]
+    : [];
+
+  const userColumns: ColumnsType<AdminUserItem> = [
+    {
+      title: 'Họ tên & Email',
+      key: 'user',
+      width: 240,
+      render: (_, u) => (
         <div>
-          <h1 className="text-2xl font-bold text-[#181512] dark:text-white">
+          <div className="font-semibold text-gray-900 dark:text-gray-100">{u.fullName}</div>
+          <Text type="secondary" className="text-xs">
+            {u.email}
+          </Text>
+        </div>
+      ),
+    },
+    {
+      title: 'MSSV / Mã NV',
+      dataIndex: 'studentCode',
+      key: 'studentCode',
+      width: 135,
+      render: (code?: string | null) =>
+        code ? <Text code>{code}</Text> : <Text type="secondary">—</Text>,
+    },
+    {
+      title: 'Vai trò gốc',
+      dataIndex: 'role',
+      key: 'role',
+      width: 165,
+      render: (role: UserRole) => <Tag color={getRoleTagColor(role)}>{getRoleDisplayLabel(role)}</Tag>,
+    },
+    {
+      title: 'Khoa / Đơn vị',
+      dataIndex: 'facultyName',
+      key: 'facultyName',
+      width: 190,
+      render: (name?: string | null) =>
+        name ? <span className="text-xs">{name}</span> : <Text type="secondary">—</Text>,
+    },
+    {
+      title: 'Uy tín',
+      key: 'reputation',
+      width: 115,
+      align: 'center',
+      render: (_, u) => {
+        if (u.role !== 'Student') return <Text type="secondary">—</Text>;
+        const isRepLocked = Boolean(u.lockedUntil && new Date(u.lockedUntil) > new Date());
+        const scoreColor =
+          u.reputationScore >= 80
+            ? 'text-green-600 dark:text-green-400'
+            : u.reputationScore >= 55
+              ? 'text-amber-600 dark:text-amber-400'
+              : 'text-red-600 dark:text-red-400';
+        return (
+          <Space direction="vertical" size={2} align="center">
+            <span className={`font-semibold tabular-nums ${scoreColor}`}>{u.reputationScore}/100</span>
+            {isRepLocked && <Tag color="error">Khóa ĐK</Tag>}
+          </Space>
+        );
+      },
+    },
+    {
+      title: 'Trạng thái',
+      key: 'isActive',
+      width: 120,
+      align: 'center',
+      render: (_, u) => (
+        <Tag color={u.isActive ? 'success' : 'error'}>{u.isActive ? 'Hoạt động' : 'Bị khóa'}</Tag>
+      ),
+    },
+    {
+      title: 'Thao tác',
+      key: 'actions',
+      width: 235,
+      align: 'right',
+      fixed: 'right',
+      render: (_, u) => (
+        <Space size="small">
+          {u.role === 'Student' && (
+            <Button
+              size="small"
+              icon={<SafetyOutlined aria-hidden="true" />}
+              onClick={() => void openReputationDrawer(u)}
+            >
+              Uy tín
+            </Button>
+          )}
+          <Button
+            size="small"
+            icon={<EditOutlined aria-hidden="true" />}
+            onClick={() => openEditDrawer(u)}
+          >
+            Sửa
+          </Button>
+          <Popconfirm
+            title={u.isActive ? 'Khóa tài khoản này?' : 'Mở khóa tài khoản này?'}
+            description={
+              u.isActive
+                ? `Khóa "${u.fullName}" sẽ lập tức thu hồi toàn bộ phiên đăng nhập đang hoạt động.`
+                : `Cho phép "${u.fullName}" đăng nhập lại hệ thống.`
+            }
+            okText={u.isActive ? 'Khóa ngay' : 'Mở khóa'}
+            okButtonProps={{ danger: u.isActive }}
+            cancelText="Hủy"
+            onConfirm={() => handleToggleUserStatus(u)}
+          >
+            <Button
+              size="small"
+              danger={u.isActive}
+              loading={busyUserId === u.id}
+              icon={
+                u.isActive ? (
+                  <LockOutlined aria-hidden="true" />
+                ) : (
+                  <UnlockOutlined aria-hidden="true" />
+                )
+              }
+            >
+              {u.isActive ? 'Khóa' : 'Mở'}
+            </Button>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  const importErrorColumns: ColumnsType<StudentImportRowError> = [
+    {
+      title: 'Dòng',
+      dataIndex: 'rowNumber',
+      key: 'rowNumber',
+      width: 72,
+      render: (num: number) => <Text code>#{num}</Text>,
+    },
+    {
+      title: 'MSSV',
+      dataIndex: 'studentCode',
+      key: 'studentCode',
+      width: 120,
+      render: (v?: string | null) => (v ? <Text code>{v}</Text> : '—'),
+    },
+    {
+      title: 'Email',
+      dataIndex: 'email',
+      key: 'email',
+      width: 185,
+      render: (v?: string | null) => v || '—',
+    },
+    {
+      title: 'Nguyên nhân lỗi',
+      dataIndex: 'reason',
+      key: 'reason',
+      render: (reason: string) => <Text type="danger">{reason}</Text>,
+    },
+  ];
+
+  const isRepTargetLocked = Boolean(
+    repTarget?.lockedUntil && new Date(repTarget.lockedUntil) > new Date()
+  );
+
+  return (
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="m-0 text-xl font-bold text-gray-900 dark:text-gray-100">
             Quản lý Tài khoản 4 Vai trò DNU
           </h1>
-          <p className="text-sm text-[#7A7068] dark:text-[#9C9289]">
-            Quản lý tài khoản Quản trị viên CTSV, Chủ nhiệm Sự kiện, Người Soát Vé và Sinh viên DNU; hỗ trợ nhập danh sách từ Excel.
-          </p>
+          <Text type="secondary" className="text-sm">
+            Quản trị tài khoản Quản trị viên CTSV, Chủ nhiệm Sự kiện, Người Soát Vé và Sinh viên DNU; hỗ trợ nhập danh sách từ Excel.
+          </Text>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <Space wrap>
           <Button
-            variant="outline"
+            icon={<FileExcelOutlined aria-hidden="true" />}
             onClick={() => {
               setImportFile(null);
               setImportResult(null);
               setImportModalOpen(true);
             }}
           >
-            <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
             Nhập Excel Sinh viên
           </Button>
-          <Button onClick={openCreateModal}>
-            <UserPlus className="h-4 w-4" />
+          <Button
+            type="primary"
+            icon={<UserAddOutlined aria-hidden="true" />}
+            onClick={openCreateDrawer}
+          >
             Tạo tài khoản
           </Button>
-        </div>
+        </Space>
       </div>
 
-      <div className="rounded-2xl border border-[#FAD4B8] bg-[#FFF5EE] px-4 py-3 text-xs leading-relaxed text-[#7C2D12] dark:border-[#F36F21]/30 dark:bg-[#F36F21]/12 dark:text-[#FFD0AD]">
-        <strong>Lưu ý phân quyền theo sự kiện:</strong> Vai trò tài khoản tại đây chỉ xác định cổng làm việc mặc định. Để giao quyền <strong>Chủ nhiệm, Soát vé, Lễ tân VIP hay Trợ lý</strong> cho từng sự kiện cụ thể (cô lập, không ảnh hưởng sự kiện khác), vui lòng cấu hình trong mục <strong>[Phân quyền Sự kiện]</strong> của sự kiện đó.
-      </div>
+      {/* Event-Scoped Permission Architecture Reminder */}
+      <Alert
+        type="info"
+        showIcon
+        message="Nguyên tắc phân quyền theo từng sự kiện"
+        description={
+          <span>
+            Vai trò gốc tại đây chỉ xác định cổng làm việc mặc định. Để giao quyền{' '}
+            <strong>Chủ nhiệm, Soát vé, Lễ tân VIP hay Trợ lý</strong> cho từng sự kiện cụ thể (cô lập,
+            không ảnh hưởng sự kiện khác), vui lòng cấu hình trong mục{' '}
+            <strong>[Phân quyền Sự kiện]</strong> của sự kiện đó.
+          </span>
+        }
+      />
 
-      {/* Filters */}
-      <Card className="space-y-3 p-4">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-5">
-          <div className="relative lg:col-span-2">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#8A8078] dark:text-[#8E847C]" />
-            <input
-              type="text"
+      {/* Filter Bar */}
+      <Card size="small">
+        <Row gutter={[12, 12]} align="middle">
+          <Col xs={24} md={12} lg={8}>
+            <Input.Search
+              allowClear
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Tìm theo MSSV/Mã NV, Họ tên hoặc Email..."
-              className="w-full rounded-xl border border-[#E2DAD1] bg-white py-2 pl-9 pr-3 text-sm focus:border-brand-500 focus:outline-none dark:border-[#38322D] dark:bg-[#161412]"
+              placeholder="Tìm theo MSSV / Mã NV, Họ tên hoặc Email..."
             />
-          </div>
-
-          <select
-            value={roleFilter}
-            onChange={(e) => {
-              setRoleFilter(e.target.value as '' | UserRole);
-              setPage(1);
-            }}
-            aria-label="Lọc theo vai trò"
-            className="rounded-xl border border-[#E2DAD1] bg-white px-3 py-2 text-sm dark:border-[#38322D] dark:bg-[#161412]"
-          >
-            <option value="">Tất cả 4 vai trò</option>
-            <option value="Admin">Quản trị viên (Phòng CTSV)</option>
-            <option value="EventManager">Chủ nhiệm Sự kiện</option>
-            <option value="TicketScanner">Người Soát Vé</option>
-            <option value="Student">Sinh viên DNU</option>
-          </select>
-
-          <select
-            value={facultyFilter}
-            onChange={(e) => {
-              setFacultyFilter(e.target.value);
-              setPage(1);
-            }}
-            aria-label="Lọc theo Khoa / Đơn vị"
-            className="rounded-xl border border-[#E2DAD1] bg-white px-3 py-2 text-sm dark:border-[#38322D] dark:bg-[#161412]"
-          >
-            <option value="">Tất cả Khoa / Đơn vị</option>
-            {faculties.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.code} — {f.name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value as '' | 'active' | 'inactive');
-              setPage(1);
-            }}
-            aria-label="Lọc theo trạng thái"
-            className="rounded-xl border border-[#E2DAD1] bg-white px-3 py-2 text-sm dark:border-[#38322D] dark:bg-[#161412]"
-          >
-            <option value="">Tất cả trạng thái</option>
-            <option value="active">Đang hoạt động</option>
-            <option value="inactive">Đã khóa</option>
-          </select>
-        </div>
-
-        <div className="flex items-center justify-end text-xs text-[#7A7068] dark:text-[#9C9289]">
-          <span>Tổng cộng: {totalCount} tài khoản</span>
-        </div>
+          </Col>
+          <Col xs={24} sm={8} lg={5}>
+            <Select<UserRole>
+              allowClear
+              className="w-full"
+              placeholder="Tất cả 4 vai trò"
+              value={roleFilter}
+              onChange={(val) => {
+                setRoleFilter(val);
+                setPage(1);
+              }}
+              options={[
+                { value: 'Admin', label: 'Quản trị viên (CTSV)' },
+                { value: 'EventManager', label: 'Chủ nhiệm Sự kiện' },
+                { value: 'TicketScanner', label: 'Người Soát Vé' },
+                { value: 'Student', label: 'Sinh viên DNU' },
+              ]}
+            />
+          </Col>
+          <Col xs={24} sm={8} lg={6}>
+            <Select<string>
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              className="w-full"
+              placeholder="Tất cả Khoa / Đơn vị"
+              value={facultyFilter}
+              onChange={(val) => {
+                setFacultyFilter(val);
+                setPage(1);
+              }}
+              options={facultyOptions}
+            />
+          </Col>
+          <Col xs={24} sm={8} lg={5}>
+            <div className="flex items-center gap-2">
+              <Select<'active' | 'inactive'>
+                allowClear
+                className="w-full"
+                placeholder="Tất cả trạng thái"
+                value={statusFilter}
+                onChange={(val) => {
+                  setStatusFilter(val);
+                  setPage(1);
+                }}
+                options={[
+                  { value: 'active', label: 'Đang hoạt động' },
+                  { value: 'inactive', label: 'Đã khóa' },
+                ]}
+              />
+              <Button
+                icon={<ReloadOutlined aria-hidden="true" />}
+                onClick={() => void loadUsers()}
+                loading={loading}
+                aria-label="Làm mới danh sách tài khoản"
+              />
+            </div>
+          </Col>
+        </Row>
       </Card>
 
-      {loading ? (
-        <SkeletonRow variant="table" columns={7} count={6} />
-      ) : users.length === 0 ? (
-        <Card className="text-center text-sm text-[#7A7068] dark:text-[#9C9289]">
-          Không tìm thấy tài khoản nào phù hợp.
-        </Card>
-      ) : (
-        <>
-          <Card className="overflow-x-auto p-0">
-            <table className="min-w-full divide-y divide-[#EFEAE4] text-left text-sm dark:divide-[#2B2623]">
-              <thead className="bg-[#F7F4F0] text-xs uppercase text-[#7A7068] dark:bg-[#211E1B] dark:text-[#9C9289]">
-                <tr>
-                  <th className="px-4 py-3">Họ tên / Email</th>
-                  <th className="px-4 py-3">MSSV / Mã NV</th>
-                  <th className="px-4 py-3">Vai trò</th>
-                  <th className="px-4 py-3">Khoa / Đơn vị</th>
-                  <th className="px-4 py-3">Uy tín</th>
-                  <th className="px-4 py-3">Trạng thái</th>
-                  <th className="px-4 py-3 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#EFEAE4] dark:divide-[#2B2623]">
-                {users.map((u) => {
-                  const isRepLocked = Boolean(u.lockedUntil && new Date(u.lockedUntil) > new Date());
-                  return (
-                    <tr key={u.id} className="hover:bg-[#FAF7F4] dark:hover:bg-[#221F1C]">
-                      <td className="px-4 py-3">
-                        <p className="font-semibold text-[#181512] dark:text-white">{u.fullName}</p>
-                        <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">{u.email}</p>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs text-[#3F3832] dark:text-[#C7BEB6]">
-                        {u.studentCode || '—'}
-                      </td>
-                      <td className="px-4 py-3">
-                        <Badge tone={getRoleBadgeTone(u.role)}>{getRoleDisplayLabel(u.role)}</Badge>
-                      </td>
-                      <td className="px-4 py-3 text-xs text-[#5C534D] dark:text-[#C7BEB6]">
-                        {u.facultyName || '—'}
-                      </td>
-                      <td className="px-4 py-3 text-xs">
-                        {u.role === 'Student' ? (
-                          <div className="space-y-1">
-                            <span
-                              className={`font-bold ${
-                                u.reputationScore >= 80
-                                  ? 'text-emerald-700 dark:text-emerald-400'
-                                  : u.reputationScore >= 55
-                                    ? 'text-amber-700 dark:text-amber-400'
-                                    : 'text-rose-700 dark:text-rose-400'
-                              }`}
-                            >
-                              {u.reputationScore}/100
-                            </span>
-                            {isRepLocked && (
-                              <div>
-                                <Badge tone="danger">Khóa ĐK</Badge>
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-[#8A8078] dark:text-[#8E847C]">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        <Badge tone={u.isActive ? 'success' : 'danger'}>
-                          {u.isActive ? 'Hoạt động' : 'Bị khóa'}
-                        </Badge>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex flex-wrap justify-end gap-1.5">
-                          {u.role === 'Student' && (
-                            <Button variant="outline" size="sm" onClick={() => void openReputationModal(u)}>
-                              <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />
-                              Uy tín
-                            </Button>
-                          )}
-                          <Button variant="outline" size="sm" onClick={() => openEditModal(u)}>
-                            <Edit3 className="h-3.5 w-3.5" />
-                            Sửa
-                          </Button>
-                          <Button
-                            variant={u.isActive ? 'danger' : 'secondary'}
-                            size="sm"
-                            onClick={() => setStatusTarget(u)}
-                          >
-                            {u.isActive ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
-                            {u.isActive ? 'Khóa' : 'Mở'}
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </Card>
+      {/* Main Users Table */}
+      <Card styles={{ body: { padding: 0 } }}>
+        <Table<AdminUserItem>
+          rowKey="id"
+          loading={loading}
+          columns={userColumns}
+          dataSource={users}
+          scroll={{ x: 1080 }}
+          pagination={{
+            current: page,
+            pageSize: 15,
+            total: totalCount,
+            showSizeChanger: false,
+            showTotal: (total, range) => `${range[0]}–${range[1]} / ${total} tài khoản`,
+            onChange: (nextPage) => setPage(nextPage),
+          }}
+          locale={{
+            emptyText: (
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không tìm thấy tài khoản nào phù hợp." />
+            ),
+          }}
+        />
+      </Card>
 
-          {totalPages > 1 && (
-            <div className="flex items-center justify-center gap-2">
-              <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-                Trang trước
-              </Button>
-              <span className="text-xs font-medium text-[#5C534D] dark:text-[#C7BEB6]">
-                Trang {page} / {totalPages}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => p + 1)}
+      {/* Create / Edit User Drawer */}
+      <Drawer
+        open={userDrawer.open}
+        title={userDrawer.editing ? 'Cập nhật tài khoản' : 'Tạo tài khoản mới'}
+        width={520}
+        onClose={() => {
+          if (!savingUser) setUserDrawer({ open: false, editing: null });
+        }}
+        destroyOnClose
+        extra={
+          <Space>
+            <Button
+              disabled={savingUser}
+              onClick={() => setUserDrawer({ open: false, editing: null })}
+            >
+              Đóng
+            </Button>
+            <Button type="primary" loading={savingUser} onClick={() => userForm.submit()}>
+              Lưu tài khoản
+            </Button>
+          </Space>
+        }
+      >
+        <Alert
+          type="info"
+          showIcon
+          className="mb-4"
+          message="Vai trò gốc xác định cổng mặc định; quyền chi tiết trên từng sự kiện được cấu hình riêng trong [Phân quyền Sự kiện]."
+        />
+
+        <Form<UserFormValues>
+          form={userForm}
+          layout="vertical"
+          requiredMark="optional"
+          onFinish={(values) => void handleSaveUser(values)}
+        >
+          <Row gutter={12}>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="role"
+                label="Vai trò gốc"
+                rules={[{ required: true, message: 'Vui lòng chọn vai trò.' }]}
               >
-                Trang sau
-              </Button>
-            </div>
-          )}
-        </>
-      )}
+                <Select<UserRole>
+                  options={[
+                    { value: 'Student', label: 'Sinh viên DNU' },
+                    { value: 'TicketScanner', label: 'Người Soát Vé' },
+                    { value: 'EventManager', label: 'Chủ nhiệm Sự kiện' },
+                    { value: 'Admin', label: 'Quản trị viên CTSV' },
+                  ]}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="studentCode"
+                label="MSSV / Mã nhân sự"
+                rules={
+                  watchedRole === 'Student'
+                    ? [{ required: true, whitespace: true, message: 'Sinh viên bắt buộc có MSSV.' }]
+                    : []
+                }
+              >
+                <Input placeholder={watchedRole === 'Student' ? '1671020099' : 'NV202603'} />
+              </Form.Item>
+            </Col>
+          </Row>
 
-      {/* Create / Edit User Modal */}
-      {userModal.open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#11100E]/65 p-4">
-          <form
-            role="dialog"
-            aria-modal="true"
-            onSubmit={handleSaveUser}
-            className="max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl dark:border dark:border-[#2B2623] dark:bg-[#1B1917]"
+          <Form.Item
+            name="fullName"
+            label="Họ và tên"
+            rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập họ và tên.' }]}
           >
-            <div className="flex items-center justify-between border-b border-[#EFEAE4] pb-3 dark:border-[#2B2623]">
-              <h2 className="text-lg font-bold text-[#181512] dark:text-[#FAF6F3]">
-                {userModal.editing ? 'Cập nhật tài khoản' : 'Tạo tài khoản mới'}
-              </h2>
-              <button type="button" onClick={() => setUserModal({ open: false, editing: null })}>
-                <X className="h-5 w-5 text-[#7A7068] dark:text-[#9C9289]" />
-              </button>
-            </div>
+            <Input placeholder="Nguyễn Văn A" />
+          </Form.Item>
 
-            <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] leading-relaxed text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/12 dark:text-amber-200">
-              Lưu ý: Vai trò tài khoản chỉ xác định cổng mặc định. Để giao quyền Chủ nhiệm, Soát vé, Lễ tân VIP hay Trợ lý cho từng sự kiện cụ thể, vui lòng cấu hình trong mục <strong>[Phân quyền Sự kiện]</strong> của sự kiện đó.
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">
-                  Vai trò *
-                </label>
-                <select
-                  value={form.role}
-                  onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}
-                  className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm dark:border-[#38322D] dark:bg-[#161412]"
+          {!userDrawer.editing ? (
+            <Row gutter={12}>
+              <Col xs={24} sm={12}>
+                <Form.Item
+                  name="email"
+                  label="Email DNU"
+                  rules={[
+                    { required: true, message: 'Vui lòng nhập email.' },
+                    { type: 'email', message: 'Email không đúng định dạng.' },
+                  ]}
                 >
-                  <option value="Student">Sinh viên DNU</option>
-                  <option value="TicketScanner">Người Soát Vé</option>
-                  <option value="EventManager">Chủ nhiệm Sự kiện</option>
-                  <option value="Admin">Quản trị viên CTSV</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">
-                  MSSV / Mã nhân sự {form.role === 'Student' ? '*' : ''}
-                </label>
-                <input
-                  type="text"
-                  required={form.role === 'Student'}
-                  placeholder={form.role === 'Student' ? '1671020099' : 'NV202603'}
-                  value={form.studentCode}
-                  onChange={(e) => setForm({ ...form, studentCode: e.target.value })}
-                  className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm dark:border-[#38322D] dark:bg-[#161412]"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">
-                Họ và tên *
-              </label>
-              <input
-                type="text"
-                required
-                value={form.fullName}
-                onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm dark:border-[#38322D] dark:bg-[#161412]"
-              />
-            </div>
-
-            {!userModal.editing && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">
-                    Email DNU *
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    placeholder="user@dainam.edu.vn"
-                    value={form.email}
-                    onChange={(e) => setForm({ ...form, email: e.target.value })}
-                    className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm dark:border-[#38322D] dark:bg-[#161412]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">
-                    Mật khẩu (≥ 8 ký tự) *
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    minLength={8}
-                    value={form.password}
-                    onChange={(e) => setForm({ ...form, password: e.target.value })}
-                    className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm dark:border-[#38322D] dark:bg-[#161412]"
-                  />
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">
-                  Số điện thoại
-                </label>
-                <input
-                  type="tel"
-                  value={form.phoneNumber}
-                  onChange={(e) => setForm({ ...form, phoneNumber: e.target.value })}
-                  className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm dark:border-[#38322D] dark:bg-[#161412]"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">
-                  Khoa / Đơn vị trực thuộc
-                </label>
-                <select
-                  value={form.facultyId}
-                  onChange={(e) => setForm({ ...form, facultyId: e.target.value })}
-                  className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm dark:border-[#38322D] dark:bg-[#161412]"
+                  <Input placeholder="user@dainam.edu.vn" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={12}>
+                <Form.Item
+                  name="password"
+                  label="Mật khẩu ban đầu"
+                  rules={[
+                    { required: true, message: 'Vui lòng nhập mật khẩu.' },
+                    { min: 8, message: 'Mật khẩu tối thiểu 8 ký tự.' },
+                  ]}
                 >
-                  <option value="">-- Không chọn --</option>
-                  {faculties.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.code} — {f.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+                  <Input.Password placeholder="Tối thiểu 8 ký tự" />
+                </Form.Item>
+              </Col>
+            </Row>
+          ) : (
+            <Form.Item label="Email DNU">
+              <Input value={userDrawer.editing.email} disabled />
+            </Form.Item>
+          )}
 
-            <div className="flex justify-end gap-2 border-t border-[#EFEAE4] pt-3 dark:border-[#2B2623]">
-              <Button type="button" variant="outline" onClick={() => setUserModal({ open: false, editing: null })}>
-                Đóng
-              </Button>
-              <Button type="submit" disabled={saving}>
-                {saving ? 'Đang lưu...' : 'Lưu tài khoản'}
-              </Button>
-            </div>
-          </form>
-        </div>
-      )}
+          <Row gutter={12}>
+            <Col xs={24} sm={12}>
+              <Form.Item name="phoneNumber" label="Số điện thoại">
+                <Input placeholder="09xxxxxxxx" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item name="facultyId" label="Khoa / Đơn vị trực thuộc">
+                <Select
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="Chọn Khoa / Đơn vị"
+                  options={facultyOptions}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+
+          {userDrawer.editing && (
+            <Form.Item name="isActive" label="Trạng thái tài khoản" valuePropName="checked">
+              <Switch checkedChildren="Đang hoạt động" unCheckedChildren="Đã khóa" />
+            </Form.Item>
+          )}
+        </Form>
+      </Drawer>
 
       {/* Import Students Excel Modal */}
-      {importModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#11100E]/65 p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl dark:border dark:border-[#2B2623] dark:bg-[#1B1917]"
+      <Modal
+        open={importModalOpen}
+        title="Nhập danh sách Sinh viên từ Excel (.xlsx)"
+        width={700}
+        onCancel={() => {
+          if (!importing) setImportModalOpen(false);
+        }}
+        footer={[
+          <Button key="close" disabled={importing} onClick={() => setImportModalOpen(false)}>
+            Đóng
+          </Button>,
+          <Button
+            key="import"
+            type="primary"
+            loading={importing}
+            disabled={!importFile}
+            onClick={() => void handleImportExcelSubmit()}
           >
-            <div className="flex items-center justify-between border-b border-[#EFEAE4] pb-3 dark:border-[#2B2623]">
-              <h2 className="flex items-center gap-2 text-lg font-bold text-[#181512] dark:text-[#FAF6F3]">
-                <FileSpreadsheet className="h-5 w-5 text-emerald-600" />
-                Nhập danh sách Sinh viên từ Excel (.xlsx)
-              </h2>
-              <button type="button" onClick={() => setImportModalOpen(false)}>
-                <X className="h-5 w-5 text-[#7A7068] dark:text-[#9C9289]" />
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F7F4F0] p-3.5 text-xs text-[#5C534D] dark:bg-[#211E1B] dark:text-[#C7BEB6]">
-              <span>
-                Tệp mẫu giữ nguyên tiêu đề cột:{' '}
-                <strong>StudentCode, FullName, Email, FacultyCode, PhoneNumber, InitialPassword</strong>.
-              </span>
-              <Button type="button" variant="outline" size="sm" onClick={() => void handleDownloadTemplate()}>
-                <Download className="h-3.5 w-3.5" />
-                Tải tệp mẫu .xlsx
-              </Button>
-            </div>
-
-            <form onSubmit={handleImportExcelSubmit} className="space-y-3">
-              <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#E2DAD1] p-6 text-center hover:border-brand-400 dark:border-[#38322D]">
-                <Upload className="h-6 w-6 text-brand-600" />
-                <span className="text-sm font-medium text-[#3F3832] dark:text-[#D5CCC4]">
-                  {importFile ? importFile.name : 'Nhấn để chọn tệp .xlsx danh sách sinh viên'}
-                </span>
-                <span className="text-xs text-[#8A8078] dark:text-[#8E847C]">Dung lượng tối đa 5MB</span>
-                <input
-                  type="file"
-                  accept=".xlsx"
-                  className="hidden"
-                  onChange={handleImportFileSelect}
-                />
-              </label>
-
-              <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={() => setImportModalOpen(false)}>
-                  Đóng
-                </Button>
-                <Button type="submit" disabled={importing || !importFile}>
-                  {importing ? 'Đang xử lý...' : 'Bắt đầu nhập dữ liệu'}
+            Bắt đầu nhập dữ liệu
+          </Button>,
+        ]}
+        destroyOnClose
+      >
+        <div className="mt-3 space-y-4">
+          <Alert
+            type="info"
+            showIcon
+            message="Cấu trúc cột bắt buộc của tệp Excel (.xlsx)"
+            description={
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                <Text code className="text-xs">
+                  StudentCode, FullName, Email, FacultyCode, PhoneNumber, InitialPassword
+                </Text>
+                <Button
+                  size="small"
+                  icon={<DownloadOutlined aria-hidden="true" />}
+                  onClick={() => void handleDownloadTemplate()}
+                >
+                  Tải tệp mẫu .xlsx
                 </Button>
               </div>
-            </form>
+            }
+          />
 
-            {importResult && (
-              <div className="space-y-3 border-t border-[#EFEAE4] pt-4 dark:border-[#2B2623]">
-                <div className="grid grid-cols-3 gap-3 text-center">
-                  <div className="rounded-xl bg-[#F7F4F0] p-3 dark:bg-[#211E1B]">
-                    <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">Tổng số dòng</p>
-                    <p className="mt-1 text-xl font-bold text-[#181512] dark:text-[#FAF6F3]">
-                      {importResult.totalRows}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-emerald-50 p-3 dark:bg-emerald-500/15">
-                    <p className="text-xs text-emerald-700 dark:text-emerald-300">Thành công</p>
-                    <p className="mt-1 text-xl font-bold text-emerald-700 dark:text-emerald-300">
-                      {importResult.successCount}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-rose-50 p-3 dark:bg-rose-500/15">
-                    <p className="text-xs text-rose-700 dark:text-rose-300">Lỗi bị bỏ qua</p>
-                    <p className="mt-1 text-xl font-bold text-rose-700 dark:text-rose-300">
-                      {importResult.failureCount}
-                    </p>
-                  </div>
-                </div>
+          <Dragger
+            accept=".xlsx"
+            maxCount={1}
+            fileList={uploadFileList}
+            beforeUpload={(file) => {
+              setImportFile(file);
+              setImportResult(null);
+              return false;
+            }}
+            onRemove={() => {
+              setImportFile(null);
+              setImportResult(null);
+            }}
+          >
+            <p className="ant-upload-drag-icon">
+              <InboxOutlined aria-hidden="true" />
+            </p>
+            <p className="ant-upload-text">Nhấn hoặc kéo thả tệp danh sách sinh viên (.xlsx) vào đây</p>
+            <p className="ant-upload-hint">Chỉ hỗ trợ định dạng Microsoft Excel .xlsx, dung lượng tối đa 5MB.</p>
+          </Dragger>
 
-                {importResult.errors.length > 0 && (
-                  <div className="max-h-56 overflow-y-auto rounded-xl border border-rose-200 dark:border-rose-900/60">
-                    <table className="min-w-full divide-y divide-rose-100 text-left text-xs">
-                      <thead className="bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
-                        <tr>
-                          <th className="px-3 py-2">Dòng</th>
-                          <th className="px-3 py-2">MSSV</th>
-                          <th className="px-3 py-2">Email</th>
-                          <th className="px-3 py-2">Nguyên nhân lỗi</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-rose-50 bg-white dark:bg-[#1B1917]">
-                        {importResult.errors.map((err, idx) => (
-                          <tr key={idx}>
-                            <td className="px-3 py-2 font-mono font-bold">#{err.rowNumber}</td>
-                            <td className="px-3 py-2 font-mono">{err.studentCode || '—'}</td>
-                            <td className="px-3 py-2">{err.email || '—'}</td>
-                            <td className="px-3 py-2 text-rose-700 dark:text-rose-300">{err.reason}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+          {importResult && (
+            <div className="space-y-3 pt-2">
+              <Divider className="my-2">Kết quả nhập dữ liệu</Divider>
+              <Row gutter={12}>
+                <Col span={8}>
+                  <Card size="small">
+                    <Statistic title="Tổng số dòng" value={importResult.totalRows} />
+                  </Card>
+                </Col>
+                <Col span={8}>
+                  <Card size="small">
+                    <Statistic
+                      title="Thành công"
+                      value={importResult.successCount}
+                      valueStyle={{ color: '#16A34A' }}
+                    />
+                  </Card>
+                </Col>
+                <Col span={8}>
+                  <Card size="small">
+                    <Statistic
+                      title="Lỗi bị bỏ qua"
+                      value={importResult.failureCount}
+                      valueStyle={{ color: importResult.failureCount > 0 ? '#DC2626' : undefined }}
+                    />
+                  </Card>
+                </Col>
+              </Row>
+
+              {importResult.errors.length > 0 && (
+                <Table<StudentImportRowError>
+                  rowKey={(r, idx) => `${r.rowNumber}-${idx ?? 0}`}
+                  size="small"
+                  columns={importErrorColumns}
+                  dataSource={importResult.errors}
+                  pagination={false}
+                  scroll={{ y: 240 }}
+                />
+              )}
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      {/* Adjust Reputation Drawer */}
+      <Drawer
+        open={Boolean(repTarget)}
+        title={
+          repTarget
+            ? `Điều chỉnh Điểm Uy tín — ${repTarget.fullName}`
+            : 'Điều chỉnh Điểm Uy tín'
+        }
+        width={520}
+        onClose={() => {
+          if (!repSaving) setRepTarget(null);
+        }}
+        destroyOnClose
+        extra={
+          <Space>
+            <Button disabled={repSaving} onClick={() => setRepTarget(null)}>
+              Đóng
+            </Button>
+            <Button type="primary" loading={repSaving} onClick={() => repForm.submit()}>
+              Xác nhận điều chỉnh
+            </Button>
+          </Space>
+        }
+      >
+        {repTarget && (
+          <div className="space-y-4">
+            <Card size="small">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <Statistic
+                  title={`Sinh viên: ${repTarget.studentCode || repTarget.email}`}
+                  value={repTarget.reputationScore}
+                  suffix="/ 100"
+                />
+                {isRepTargetLocked ? (
+                  <Tag color="error">
+                    Khóa đăng ký đến {formatDateTime(repTarget.lockedUntil!)}
+                  </Tag>
+                ) : (
+                  <Tag color="success">Không bị khóa đăng ký</Tag>
                 )}
               </div>
+            </Card>
+
+            <Form<ReputationFormValues>
+              form={repForm}
+              layout="vertical"
+              requiredMark="optional"
+              onFinish={(values) => void handleAdjustReputation(values)}
+            >
+              <Row gutter={12} align="bottom">
+                <Col xs={24} sm={12}>
+                  <Form.Item
+                    name="delta"
+                    label="Điểm cộng / trừ (-100 đến +100)"
+                    rules={[
+                      { required: true, message: 'Vui lòng nhập điểm điều chỉnh.' },
+                      {
+                        validator: (_, val: number | null | undefined) => {
+                          if (
+                            typeof val !== 'number' ||
+                            !Number.isInteger(val) ||
+                            val === 0 ||
+                            val < -100 ||
+                            val > 100
+                          ) {
+                            return Promise.reject(
+                              new Error('Phải là số nguyên khác 0 trong khoảng -100 đến +100.')
+                            );
+                          }
+                          return Promise.resolve();
+                        },
+                      },
+                    ]}
+                  >
+                    <InputNumber min={-100} max={100} className="w-full" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12}>
+                  <Form.Item name="unlockAccount" valuePropName="checked">
+                    <Checkbox>Gỡ khóa quyền đăng ký ngay</Checkbox>
+                  </Form.Item>
+                </Col>
+              </Row>
+
+              <Form.Item
+                name="reason"
+                label="Lý do điều chỉnh"
+                rules={[
+                  { required: true, whitespace: true, message: 'Vui lòng nhập lý do điều chỉnh.' },
+                  { min: 5, message: 'Lý do cần tối thiểu 5 ký tự.' },
+                ]}
+              >
+                <Input.TextArea
+                  rows={3}
+                  maxLength={500}
+                  showCount
+                  placeholder="VD: Cộng bù điểm do lỗi hệ thống quét QR hoặc xử lý kỷ luật bổ sung..."
+                />
+              </Form.Item>
+            </Form>
+
+            <Divider orientation="left" className="my-2 text-xs">
+              Lịch sử biến động uy tín gần đây
+            </Divider>
+
+            {repLogsLoading ? (
+              <div className="py-6 text-center">
+                <Spin tip="Đang tải sổ cái uy tín..." />
+              </div>
+            ) : repLogs.length === 0 ? (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="Chưa có biến động điểm uy tín nào."
+              />
+            ) : (
+              <Timeline
+                items={repLogs.slice(0, 10).map((log) => ({
+                  key: log.id,
+                  color:
+                    log.reasonType === 'AppealRefund'
+                      ? 'orange'
+                      : log.delta >= 0
+                        ? 'green'
+                        : 'red',
+                  children: (
+                    <div className="space-y-0.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Space size={6}>
+                          <Tag color={log.delta >= 0 ? 'success' : 'error'} className="m-0 tabular-nums">
+                            {log.delta >= 0 ? `+${log.delta}` : log.delta}
+                          </Tag>
+                          <Text strong className="tabular-nums">
+                            → {log.scoreAfter}/100
+                          </Text>
+                        </Space>
+                        <Text type="secondary" className="text-[11px] tabular-nums">
+                          {formatDateTime(log.createdAt)}
+                        </Text>
+                      </div>
+                      <div className="text-gray-700 dark:text-gray-300">{log.note}</div>
+                      {log.eventTitle && (
+                        <Text type="secondary" className="text-[11px]">
+                          Sự kiện: {log.eventTitle}
+                        </Text>
+                      )}
+                    </div>
+                  ),
+                }))}
+              />
             )}
           </div>
-        </div>
-      )}
-
-      {/* Adjust Reputation Modal */}
-      {repTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#11100E]/65 p-4"
-          onClick={() => {
-            if (!repSaving) setRepTarget(null);
-          }}
-        >
-          <form
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleAdjustReputation}
-            className="max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl dark:border dark:border-[#2B2623] dark:bg-[#1B1917]"
-          >
-            <div className="flex items-center justify-between border-b border-[#EFEAE4] pb-3 dark:border-[#2B2623]">
-              <div>
-                <h2 className="text-lg font-bold text-[#181512] dark:text-[#FAF6F3]">
-                  Điều chỉnh Điểm Uy tín
-                </h2>
-                <p className="text-xs text-[#7A7068] dark:text-[#9C9289]">
-                  {repTarget.fullName} ({repTarget.studentCode || repTarget.email})
-                </p>
-              </div>
-              <button type="button" disabled={repSaving} onClick={() => setRepTarget(null)}>
-                <X className="h-5 w-5 text-[#7A7068] dark:text-[#9C9289]" />
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F7F4F0] p-3 text-xs dark:bg-[#211E1B]">
-              <span>
-                Điểm uy tín hiện tại:{' '}
-                <strong className="text-sm text-[#181512] dark:text-[#FAF6F3]">
-                  {repTarget.reputationScore} / 100
-                </strong>
-              </span>
-              {repTarget.lockedUntil && new Date(repTarget.lockedUntil) > new Date() ? (
-                <Badge tone="danger">Khóa ĐK đến {formatDateTime(repTarget.lockedUntil)}</Badge>
-              ) : (
-                <Badge tone="success">Không bị khóa đăng ký</Badge>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">
-                  Điểm cộng / trừ (-100 đến +100) *
-                </label>
-                <input
-                  type="number"
-                  required
-                  min={-100}
-                  max={100}
-                  value={repDelta}
-                  onChange={(e) => setRepDelta(e.target.value)}
-                  className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm dark:border-[#38322D] dark:bg-[#161412]"
-                />
-              </div>
-              <div className="flex items-end pb-1">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-[#3F3832] dark:text-[#D5CCC4]">
-                  <input
-                    type="checkbox"
-                    checked={repUnlock}
-                    onChange={(e) => setRepUnlock(e.target.checked)}
-                    className="h-4 w-4 rounded border-[#E2DAD1] text-brand-600 dark:border-[#38322D]"
-                  />
-                  Gỡ khóa quyền đăng ký ngay
-                </label>
-              </div>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">
-                Lý do điều chỉnh (tối thiểu 5 ký tự) *
-              </label>
-              <textarea
-                rows={3}
-                required
-                minLength={5}
-                maxLength={500}
-                value={repReason}
-                onChange={(e) => setRepReason(e.target.value)}
-                placeholder="VD: Cộng bù điểm do lỗi hệ thống quét QR hoặc xử lý kỷ luật bổ sung..."
-                className="w-full rounded-lg border border-[#E2DAD1] bg-white px-3 py-2 text-sm dark:border-[#38322D] dark:bg-[#161412]"
-              />
-            </div>
-
-            <div className="space-y-2 border-t border-[#EFEAE4] pt-3 dark:border-[#2B2623]">
-              <p className="text-xs font-semibold text-[#3F3832] dark:text-[#D5CCC4]">
-                Lịch sử biến động gần đây
-              </p>
-              {repLogsLoading ? (
-                <p className="text-xs text-[#8A8078] dark:text-[#8E847C]">Đang tải sổ cái...</p>
-              ) : repLogs.length === 0 ? (
-                <p className="text-xs text-[#8A8078] dark:text-[#8E847C]">
-                  Chưa có biến động điểm uy tín nào.
-                </p>
-              ) : (
-                <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
-                  {repLogs.slice(0, 8).map((log) => (
-                    <div
-                      key={log.id}
-                      className="flex items-center justify-between gap-2 rounded-lg bg-[#F7F4F0] px-2.5 py-1.5 text-xs dark:bg-[#211E1B]"
-                    >
-                      <div className="min-w-0">
-                        <span
-                          className={`font-bold ${
-                            log.delta >= 0 ? 'text-emerald-700' : 'text-rose-700'
-                          }`}
-                        >
-                          {log.delta >= 0 ? `+${log.delta}` : log.delta}
-                        </span>{' '}
-                        <span className="text-[#3F3832] dark:text-[#D5CCC4]">{log.note}</span>
-                      </div>
-                      <span className="shrink-0 font-mono text-[11px] text-[#7A7068] dark:text-[#9C9289]">
-                        → {log.scoreAfter}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="flex justify-end gap-2 border-t border-[#EFEAE4] pt-3 dark:border-[#2B2623]">
-              <Button type="button" variant="outline" disabled={repSaving} onClick={() => setRepTarget(null)}>
-                Đóng
-              </Button>
-              <Button type="submit" disabled={repSaving}>
-                {repSaving ? 'Đang lưu...' : 'Xác nhận điều chỉnh'}
-              </Button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Lock / Unlock Confirm Modal */}
-      <ConfirmModal
-        open={Boolean(statusTarget)}
-        title={statusTarget?.isActive ? 'Xác nhận khóa tài khoản' : 'Xác nhận mở khóa tài khoản'}
-        description={
-          statusTarget ? (
-            statusTarget.isActive ? (
-              <>
-                Khóa tài khoản <strong>{statusTarget.fullName}</strong> ({statusTarget.email}) sẽ lập tức thu
-                hồi toàn bộ phiên đăng nhập đang hoạt động.
-              </>
-            ) : (
-              <>
-                Mở khóa lại tài khoản <strong>{statusTarget.fullName}</strong> ({statusTarget.email})?
-              </>
-            )
-          ) : null
-        }
-        confirmLabel={statusTarget?.isActive ? 'Khóa tài khoản' : 'Mở khóa'}
-        confirmVariant={statusTarget?.isActive ? 'danger' : 'primary'}
-        loading={togglingStatus}
-        onConfirm={handleConfirmStatusToggle}
-        onClose={() => setStatusTarget(null)}
-      />
+        )}
+      </Drawer>
     </div>
   );
 }
